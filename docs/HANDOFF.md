@@ -8,7 +8,19 @@ How we work, the decisions that stand, what's still to build, and what to check 
 
 - **Roles:** Claude writes the code; the user tests in Unity, sends screenshots and feedback, and commits.
 - **Repo:** this git repo is the Unity project (`Assets/UnderPressure` holds everything game-specific). Character models and icons are in Git LFS.
-- **Compile checking:** Claude compiles every script under `Assets/UnderPressure/Scripts` (not `Editor`) with Unity's bundled Roslyn against the real Unity assemblies (`Editor/Data/Managed/UnityEngine/*.dll`, `Library/ScriptAssemblies/*.dll` minus Assembly-CSharp, and NetStandard 2.1). Code is compile-checked but **not run**; the user's playtests are the real test.
+- **Unity CLI (`unity`, v1.0.1, `%LOCALAPPDATA%\Unity\bin`):** drives the open Editor through the `com.unity.pipeline` package (in `Packages/manifest.json`). With the Editor open on this project:
+  - `unity status`: is it connected (state `ready`).
+  - `unity recompile .`: compiles in the real Editor and lists errors and warnings. This is the compile check now.
+  - `unity cmd editor.playmode start` / `stop`, `unity cmd console get` (and `console clear`), `unity cmd capture game_view --output-path <png>`, `unity cmd runtime simulate_key --key Space`: a smoke test (enter Play, read the console, screenshot, press keys to join and play).
+  - `unity cmd editor invoke_menu --path "Under Pressure/Create Item Table"` runs a menu item.
+  - `unity cmd --detail compact` lists everything else (assets, components, builds, profiler).
+  - **Don't use `capture editor_window`:** it crashed the Editor (D3D12 `GrabIntoRenderTexture`, 2026-12-01). `capture game_view` is fine.
+  - **Don't use `runtime simulate_key`:** it forces an input update outside the frame, so the game's `wasPressedThisFrame` never sees the press. Use the driver instead.
+- **Driving Play mode (built 2026-12-01):** `AgentScripts/Sim.cs` (outside Assets/, never imported) queues key events the normal way: `unity cmd script run --file AgentScripts/Sim.cs --entry Sim.Down --args '["Space"]'` (then `Sim.Up`), `Sim.ReleaseAll`, `Sim.Teleport` (`"x,z"`, moves P1 with ShiftBy, since each CLI call takes about a second and walking overshoots), `Sim.Players` (where everyone is and what they hold). `unity cmd script eval --code '…'` reads or sets game state (e.g. stock the bench's IN tote, read its counts). `Editor/AutomationInput.cs` sends all input to the Game view and ignores focus, for this Editor only (toggle: **Under Pressure → Debug → Input Always Goes To Game**). First end-to-end test: join, build a cross at the bench, take it from the OUT tote (it came out Handmade).
+- **Unit tests (EditMode, NUnit):** `Assets/UnderPressure/Editor/Tests/` (in the predefined Editor assembly so they can see the game code; `com.unity.test-framework` 1.8.0 is in the manifest). Run them in the open Editor: `unity cmd test run --filter UnderPressure.Tests`. `TestConfig.Use()` gives tests a copy of the real GameConfig with testing toggles off and saved purchases set aside (`Restore()` puts them back). 29 tests: merge mixing, outlet prices (and the tune-up), the item table (ids, levels, backpack curve, prices, stats only once bought, bench upgrades kept out of the inventory, the bench baseline) and recipes (named pieces first, "any" never takes named or special pieces, the starting cross, Ama Zing! only sells bootleg). **Rule:** anything that isn't purely feel, fun or looks gets a test with the change. Next to cover: the flow itself (spills, simultaneous spills, drains, merges and the mix boundary, outlets and the slime trigger), which needs a board: either PlayMode tests or a small headless board fixture.
+  - Set `UNITY_NO_BANNER=1 UNITY_NON_INTERACTIVE=1 UNITY_NO_PAGER=1` for scripted use.
+  - Fallback when the Editor isn't open: Unity's bundled Roslyn against the Unity assemblies (`Editor/Data/Managed/UnityEngine/*.dll`, `Library/ScriptAssemblies/*.dll` minus Assembly-CSharp, NetStandard 2.1), compile-only.
+  - Smoke tests catch crashes and errors; the user's playtests are still the real test of how it plays.
 - **Config first:** every tunable goes in `GameConfig`, grouped by category (not by version), with a tooltip. Avoid hard-coding content names (songs, layers, liquids): read them from data so more can be added without code changes.
 - **Docs:**
   - [GAME.md](GAME.md): how everything that's built works, with its config settings. Update it in the same change as the feature.
@@ -91,8 +103,87 @@ Experimental, behind `GameConfig.roomGrowsWithPlayers` (off = everything as befo
 
 ---
 
+## 2c. Roadmap: the plumbing expansion
+
+**The problem:** n filters split the flow into n+1 streams, and that's too many fronts to keep fed at once. Everything below either slows streams down, ends them on purpose, or joins them back together. Ticked = built (then described in GAME.md and trimmed here).
+
+- [x] **1. Slower filters.** `filterSecondsPerPiece` (8 s), see GAME.md's Filters. Built and compile-checked, **not yet playtested.** It's per filter channel: liquid was already spending 4 s in the input arm and 4 s in an outlet (8 s through); now it's 8 + 8 = 16 s. Set it to 6 if 16 s is too long.
+- [x] **2. Merge piece.** See GAME.md's Pieces (merge, and the mix rule). Built and compile-checked, **not yet playtested.** Calls I made:
+  - A consumable sold with the filter ($300 in the item table, from chamber 4), icon `icons.py merge`. Each arm takes `mergeSecondsPerPiece` (2 s).
+  - A stream arriving after the outlet is already flowing mixes in and is gone; every stream that came out of that merge changes to the mix, even ones that went through filters since (the mix is applied to what they are now, not replayed through the filters).
+  - Check in play: the caps popping off as pipes join, the arrow reading at the fixed camera angle, MIXED! popups, and a merge outlet looped back into its own inlet (it mixes with itself and ends that stream).
+- [x] **3. Drain.** See GAME.md's Pieces. Built and compile-checked, **not yet playtested.** Calls I made (easy to change):
+  - It's a consumable sold next to the filter ($250 in the item table, from chamber 4), with its own icon (`icons.py drain`).
+  - When the **last** stream goes down a drain, the round ends cleanly (ALL DRAINED: a win if the goal was reached). This is the "drains only" answer for now; the angry slime replaces it for outlets.
+  - Draining pays nothing and costs nothing. Grime: a drained stream doesn't change the lab's grime (the sewer level is where it comes due).
+  - Check in play: the pour arc off the pipe end, the DRAINED popup and gurgle, walking/vaulting onto a drain, the placement preview (green only next to a pipe that feeds it).
+  - *Later:* a **sewer level** where everything dumped down the drains comes due (count what was drained per grade in a team stat when that's designed).
+- [x] **4. Outlet and the angry slime.** See GAME.md's Pieces. Built and compile-checked, **not yet playtested.** Calls I made:
+  - A consumable sold with the filter ($600 in the item table, from chamber 4), icon `icons.py outlet`. One inlet; the portal faces it.
+  - Prices come from each liquid's `spillGrime` sign and its link distance from water (see GAME.md for the resulting ladder). **Check the balance:** IRRADIATED and VOID only cost $1/pipe (they purify straight to FILTERED WATER, so they're 2 steps out), cheaper than TOXIC SLIME; PROTOMATTER pays $32/pipe.
+  - Outlet money goes into the round's earnings, so it's forfeited on a loss (dumping is free if you fail). Switch to LAB FUNDING directly if that's an exploit.
+  - The slime: unstoppable (purely a timer for now), counts toward `pipebursts`, only drains = no slime (the round just ends).
+  - Check in play: the hologram's readability, the bulge and eyes inside the tube, the return trip and dance (it happens during the intermission), and a route through filters and merges.
+- [ ] **5. Italian Fungus** (passive, vending machine): **plumber's vision.** Placed pipes that are on the liquid's current path glow; the open end where the liquid will spill when it gets there pulses red.
+- [ ] **6. Rocker, the bamboo tip-tank (shishi-odoshi).** A pipe piece that holds the flow back while it fills (30 s by default), then tips over with a bamboo *clack* and dumps everything it held at once, then repeats.
+  - **The dump:** the 30 s of liquid fills as many pipes as it would have in 30 s, in half the time, and pays the fast-flow bonus for it.
+  - **Upgrades:** each holds 15 s more (45 s, 60 s, …) and empties twice as fast as the last.
+  - **Decided:** it's a **blueprint** (see "Blueprints, the workbench and recipes" below). Each upgrade is done at the workbench by bringing **any standard pipe** per level.
+  - **The dial (decided):** owning level n unlocks hold settings 1…n. It's set on the **placed** piece: **tap Use** opens a guide like the flow valve and belt lever (rotate steps the setting), and **hold Use** picks it up as usual. Rotating a piece you're carrying still just rotates it.
+  - *Open:* does the stream behind it count as "time to spill" while it's holding (it can't spill until it tips)?
+- [ ] **7. PEX tubing.** A flexible tube, half the diameter of a normal pipe. Each end takes up a quarter of a tile; it reaches 2–3 tiles, and the middle stretches freely over or under other pipes, curving realistically, without blocking players. It bulges in lumps as liquid moves through it.
+  - **7a.** Buy PEX from a vending machine.
+  - **7b.** Buy a **mobile 3D printer** that prints PEX tubing.
+  - *Open:* how the quarter-tile end joins a normal pipe or tile edge, whether a tile can hold a pipe and a PEX end at once, and whether the thin tube fills faster (less volume).
+
+### Blueprints, the workbench and recipes (decided direction, not built)
+- **Blueprints:** buying one unlocks a recipe for the team; it doesn't hand you anything. You still go to the **workbench** and make the thing yourself, by bringing the ingredients. Blueprints are **found in the shop**, each from a minimum chamber on.
+- **Two kinds (decided):** **pipe blueprints** are recipes in the recipe book (many-to-many: identical ingredients can make different pipes, and a pipe can have several recipes). **Bench upgrades** (faster builds, bigger input/output, automation) are like blueprints but **applied**: upgradeable items in the item table, marked `workbench`.
+- **Data built** (see GAME.md's Workbench data): the recipe book with blueprint ownership, the four bench-upgrade items, and the bench's baseline slots. The bench starts knowing CROSS = 2 straights + 1 corner.
+- **Ama Zing! (decided):** bench upgrades are bought from a separate device right next to the workbench: a little parts-ordering terminal, vending-machine-like but flavored for the bench, styled as an online parts store called **"Ama Zing!"** (its own look: no real store's logo or colors). It works like the lockers: walk up, press Use, and a panel of rows lists what you can order (each row: the upgrade, its next level, its price); up/down picks, Use buys. An order could arrive by drone or a cardboard box dropping onto the bench, with the box's tape and branding.
+- **What Ama Zing! sells (decided):** bench upgrades, special-pipe tune-ups (money plus a couple of pieces, fitted at the bench), and only the **worst** recipe for each standard piece (3–4 pieces in, "any" pieces for parts). The good recipes are random-shop exclusives; nobody sells recipes for special pieces. Data built, see GAME.md's Workbench data.
+- **Craft looks (decided, built):** cosmetic only. Bootleg / Handmade / Artisan by recipe (Factory for belt pieces); see GAME.md. More looks to consider later: **Salvaged** (pit-rescued pieces, scorched and dented), **Prototype** (glowing seams, the ??? world), **Robot-made** (the ROBOT ARM upgrade's eerily perfect pieces), **Cursed** (a random-shop oddity).
+- **Built (2026-12-01): the bench and Ama Zing!** (see GAME.md). Compiled and the room loads with no errors, but **not played yet**: CLI key presses don't join a player, so nothing was tried hands-on. Check in play: reaching each zone from the floor strip (and that standing there isn't on the belt); the prompts; hold-to-build and the progress ring; the order screen's scrolling and details; the box drop; fitting a tune-up kit; the new left strip in narrow 1–2 player rooms and with the fixed camera; whether the "ama zing!" sign lettering shows (it was hidden inside the sign box once and has been moved out).
+- *Still to do:* choosing a set of recipes for DYNAMIC-AUTO (it currently tries everything it knows); icons for the bench upgrades (`item_bench_*`) and for blueprints; the ghost at Ama Zing!; recipes for the corner cross and double-loop cross once those pieces exist; an "any standard pipe" ingredient for item upgrades like the Rocker; a more distinct kiosk model.
+- **Level tables: built** (the item table, see GAME.md's Shop rules). Every item has a list of level rows (label, price, named stats). Still to add when blueprints arrive: an ingredients list per row ("any standard pipe" for the Rocker), and a look per level beyond the label.
+- **Recipes in their own file** ("Minecraft mod" style, one place to add more): a `Recipes` asset (a ScriptableObject like `SongDef`) listing ingredients → result per pipe piece. First recipes:
+  1. Cross = 2 straights.
+  2. Cross = 1 straight + 1 corner (the corner is the bridge).
+  3. **Corner cross:** its own model where two turning channels really do cross (one bends over the other through the middle of the tile, unlike two plain corners, which never touch); pays a loop bonus once both are filled. Its blueprint gets cheaper as it levels up: L1 = 2 straights + 2 corners, L2 = 1 straight + 2 corners, L3 = 3 straights (straights are the commonest piece on the belt).
+  4. **Double-loop cross** = 1 cross + 2 corners: works exactly like a cross, but the bridge loops around the straight and crosses it twice, so a loop through it pays double.
+  5. Double-loop cross = 1 straight + 4 corners.
+- **The workbench (decided):** in every room, against the middle of the **left wall**, on the floor outside the belt (between the belt's left run and the wall), lying along the wall. It works like PlateUp's sink line, except you pick what to make:
+  - **Input (the end nearest the camera):** press Use holding a piece to drop it on; they queue up there. How many it holds is upgradeable.
+  - **Selector (the middle):** choose what to make or upgrade from the blueprints you own (likely a guide like the valve and lever: rotate to step through recipes, Use to start). It shows what the recipe needs and what's on the input.
+  - **Output (the end nearest the back wall):** finished pieces wait here to be picked up. How many it holds is upgradeable.
+  - **Bench upgrades:** blueprints and upgrades around the bench itself: build faster, hold more input pieces, hold more output pieces, etc. (each a level table, like everything else).
+  - **Room for it (decided):** you must be able to stand in front of the bench without being on the belt. Today the strip between the left belt's outer edge and the left wall is a hard-coded 1.3 m (`GameBootstrap.ComputeLayout`: `L.roomL = L.xL - hw - 1.3f`), about 1 m of it walkable: too narrow for a ~0.6 m bench plus a critter. Widen the **left side only** (the right side holds the secret door) with a new GameConfig setting (e.g. `workbenchStripWidth`, about 2.2 m), and check what hangs off `roomL`: locker positions (`closetXs` start at `roomL + 1.5`), the belt's entrance chute in the left wall, the walls, fog and camera framing.
+  - *Check when building:* people can still walk past the bench; it stays clear of the pit and the belt's entrance at the top-left; and when the room grows (rows are added at the bottom) the bench re-centres on the left wall, like the vending machines slide.
+  - **Building is manual (decided):** someone has to stand at the bench and work it (like PlateUp's sink), and some recipes take longer than others. Upgrades unlock in order: **faster** building → **semi-auto** (start a build and walk away) → **auto** (keeps building the same piece while it has ingredients) → **dynamic-auto** (builds any of a chosen set of recipes it has the ingredients for).
+  - **It works mid-round (decided):** feeding spare belt pieces in to make crosses on the fly is part of the route puzzle.
+
+### The random shop (idea, agreed direction)
+An **addition** to the vending machines, not a replacement: the machines (backpack upgrades and the rest) always sell what they sell.
+- A stall with about 9 level-appropriate random slots: unseen blueprints, ingredient piles, one-off deals, odd consumables. Buying a blueprint there makes it permanent, so the randomness decides what you **discover**, never whether you can get something you already own.
+- A physical reroll lever (worked like the belt lever): each pull costs more, and the price resets next visit. Luck hook: better odds of rare slots, or a free pull.
+- Restocks between chambers and on the first visit each session, so it can't be farmed.
+- *Open:* where it lives (a door in the base, or a floor in the teleporter room every few chambers). A true roguelike version (run-only bank, random shop as the only shop) could be endless mode past chamber 10.
+
+### The angry slime: ideas still open
+- Can players fight back? E.g. a piece/item that blocks him.
+- Its own stat (a "tantrum" counter) and a cosmetic for surviving the longest crawl.
+
+---
+
 ## 3. Next up
 
+0. **Readability: white pipes on a white floor (serious, do first).** Seen in a 7-player room with an angled camera, but it's a problem at any size: empty pipes (`Mats.PipeBody`, near white) on the pale board tiles and plates (`Mats.Plate`) blend together, so the route (the puzzle) is hard to read. Ideas to brainstorm, best first:
+   - **A dark board floor:** the board's tiles (only the board, not the room) in a dark slate or a blueprint blue with light grid lines, so white pipes pop. The room stays the sterile white lab; the board reads as "the work surface". Grime can still dirty it.
+   - **Darker base plates** under installed pieces, so each placed piece sits on its own dark pad.
+   - **Contact shadows:** a soft dark blob or ambient-occlusion strip under every tube.
+   - **Outlines:** a thin dark outline (inverted hull) around pipes; works on any floor and with any liquid color, but adds a renderer per tube.
+   - **Tint the empty pipe:** a light steel grey or a pale color instead of white (the liquid fill still shows over it).
+   - Check every idea against: the grime levels (dirty rooms darken the floor), the follow camera, 8-player boards, the placement preview's white "not connected" ghost (`previewGlow`), and the liquid colors (WATER is pale too).
 1. **Chambers 1–10, hand-designed,** each teaching one thing (first filter, first `+` liquid, routing streams so they don't meet). This doubles as the tutorial.
 2. **Money rebalance** once the chambers set the pace: flow-speed pay, the two filter bonuses and endless `+` chains all changed recently.
 3. **Pipe Burster achievement and the pipe bomb** (below), as one self-contained chunk.
@@ -185,4 +276,6 @@ Experimental, behind `GameConfig.roomGrowsWithPlayers` (off = everything as befo
 - Locker panel with 9 rows fits on screen. Does the leftmost locker's floating NEW! sign clash with the chamber number sign? Does the monitor crowd the sign?
 - Pit respawn at the locker: is the walk back too punishing?
 - Grime rings: see "In progress" above.
+- Simultaneous spills: a filter's two outlets the same distance out both spill (two splashes, two puddles, both funnel catches). The ghost can buy the piece machines (filter, drain, merge, outlet) by clicking them.
+- Chambers 4+ now have four piece machines plus their own item: check they fit in the narrow 1–2 player rooms.
 - `testOwnAllItems`: bottles start empty (no purchase ran).

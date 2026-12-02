@@ -24,6 +24,46 @@ namespace UnderPressure
         public Transform Visual { get; private set; }
         public Rigidbody Body { get; private set; }
         public float TopHeight => Model.topHeight;
+        /// <summary>How it was made (looks only): belt pieces are Factory; the workbench makes its recipe's tier.</summary>
+        public Craft Craft { get; private set; }
+
+        /// <summary>Dress the piece in a craft tier's look (once, when the bench makes it).</summary>
+        public void SetCraft(Craft c)
+        {
+            if (Craft != Craft.Factory || c == Craft.Factory) return;
+            Craft = c;
+            PipeCraft.Apply(Model, Type, c, S, UnityEngine.Random.Range(0, int.MaxValue)); // each one rigged a bit differently
+        }
+
+        /// <summary>A burst channel takes its craft decorations with it.</summary>
+        void HideDecor(int channel)
+        {
+            if (Model.decor.TryGetValue(channel, out var l)) foreach (var go in l) if (go != null) go.SetActive(false);
+        }
+
+        /// <summary>An outlet's hologram (what it owes you, or you owe it). Null for every other piece.</summary>
+        public OutletDisplay Display { get; private set; }
+        /// <summary>Liquid goes in but never comes out (a drain or an outlet): it doesn't pass the connection on.</summary>
+        public bool IsSink => Type == PipeType.Drain || Type == PipeType.Outlet;
+        /// <summary>Flat enough to walk straight over without climbing (crosses are a gentle hump; drains are a grate).</summary>
+        public bool WalkOver => Type == PipeType.Cross || Type == PipeType.Drain;
+        /// <summary>Can liquid come out of this opening into the next tile? (A merge only lets it out of its outlet.)</summary>
+        public bool Feeds(Dir world) => !IsSink && HasOpening(world) && (Type != PipeType.Merge || world == MergeOutletWorld);
+        /// <summary>Can liquid come in by this opening? (A merge's outlet is one-way: liquid pushed in there spills.)</summary>
+        public bool Accepts(Dir world) => HasOpening(world) && (Type != PipeType.Merge || world != MergeOutletWorld);
+        /// <summary>A merge piece's outlet side, in world directions.</summary>
+        public Dir MergeOutletWorld => DirUtil.Rotate(PipeBuilder.MergeOutlet, Rotation);
+        /// <summary>The channel liquid leaves a merge piece by.</summary>
+        public int MergeOutletChannel => ChannelWithOpening(MergeOutletWorld);
+
+        /// <summary>Are a and its neighbour b (in world direction o from a) joined, i.e. can liquid pass between them
+        /// one way or the other? Nothing clamps onto a drain.</summary>
+        public static bool Joins(PipePiece a, Dir o, PipePiece b)
+        {
+            if (a == null || b == null || a.Type == PipeType.Drain || b.Type == PipeType.Drain) return false;
+            Dir back = DirUtil.Opposite(o);
+            return (a.Feeds(o) && b.Accepts(back)) || (b.Feeds(back) && a.Accepts(o));
+        }
 
         /// <summary>Where the player wants the piece while carrying it.</summary>
         [NonSerialized] public Vector3 HoldTarget;
@@ -59,6 +99,7 @@ namespace UnderPressure
             p.Model = PipeBuilder.Build(type, p.Visual, S);
             p.plateMat = p.Model.flanges.Count > 0 ? p.Model.flanges[0].sharedMaterial : p.Model.plate.sharedMaterial;
             p.Model.baseRoot.gameObject.SetActive(false); // the plate only comes out once it's installed
+            if (type == PipeType.Outlet) p.Display = OutletDisplay.Create(p);
 
             p.Body = go.AddComponent<Rigidbody>();
             p.Body.isKinematic = true;
@@ -103,6 +144,11 @@ namespace UnderPressure
                         col.enabled = true;
                         col.size = new Vector3(0.94f * S, TopHeight + 0.05f, 0.94f * S);
                         col.center = new Vector3(0, (TopHeight + 0.05f) * 0.5f, 0);
+                    }
+                    else if (Type == PipeType.Drain)
+                    {
+                        col.enabled = false; // a grate in the floor: nothing to bump into
+                        gameObject.layer = Layers.PlacedWalkable;
                     }
                     else
                     {
@@ -167,9 +213,9 @@ namespace UnderPressure
                     shape.Add(ShapeBox(root, (a + b) * 0.5f, Quaternion.LookRotation(dir, Vector3.up), new Vector3(half * 2f, top, (b - a).magnitude)));
                 }
             }
-            if (Type == PipeType.Filter)
+            if (Type == PipeType.Filter || Type == PipeType.Merge || Type == PipeType.Outlet)
             {
-                float cr = PipeBuilder.CanisterRadius(S) * 1.1f;
+                float cr = PipeBuilder.CanisterRadius(S) * (Type == PipeType.Outlet ? 1.6f : 1.1f);
                 shape.Add(ShapeBox(root, Vector3.zero, Quaternion.identity, new Vector3(cr * 2f, top, cr * 2f)));
             }
         }
@@ -199,9 +245,10 @@ namespace UnderPressure
         public bool FootprintHits(Vector3 cellCenter, Vector3 worldPos, float radius)
         {
             if (Type == PipeType.Cross) return true;
+            if (Type == PipeType.Drain) return false;
             Vector3 p = Quaternion.Inverse(TargetRotation) * (worldPos - cellCenter);
             p.y = 0f;
-            if (Type == PipeType.Filter && p.magnitude < PipeBuilder.CanisterRadius(S) * 1.1f + radius) return true;
+            if ((Type == PipeType.Filter || Type == PipeType.Merge || Type == PipeType.Outlet) && p.magnitude < PipeBuilder.CanisterRadius(S) * (Type == PipeType.Outlet ? 1.6f : 1.1f) + radius) return true;
             return ClosestOnTube(p, out _) < ShapeHalfWidth + radius;
         }
 
@@ -294,9 +341,14 @@ namespace UnderPressure
                 int pos = fromA ? j : n - 1 - j;
                 float f = Mathf.Clamp01(ch.fill * n - pos);
                 int lvl = Mathf.RoundToInt(f * (Mats.FillLevels - 1));
+                bool pour = Type == PipeType.Drain;
+                if (pour) lvl = f > 0f ? Mats.FillLevels - 1 : 0; // a drain's pour is all liquid, shown once it gets there
                 var mat = tinted ? Mats.FillMatFor(gc, gg, lvl, gid) : Mats.FillMat(lvl);
                 foreach (var r in ch.segments[j])
+                {
                     if (r.sharedMaterial != mat) r.sharedMaterial = mat;
+                    if (pour && r.enabled != f > 0f) r.enabled = f > 0f;
+                }
             }
         }
 
@@ -376,6 +428,7 @@ namespace UnderPressure
             int lo = Mathf.Min(j0, j1), hi = Mathf.Max(j0, j1);
             for (int j = lo; j <= hi; j++)
                 foreach (var r in ch.segments[j]) r.enabled = false;
+            HideDecor(index);
 
             float r0 = PipeBuilder.TubeRadius(S);
             // torn end on the a side: points[lo], facing on along the path; on the b side: points[hi + 1], facing back
@@ -435,6 +488,7 @@ namespace UnderPressure
         {
             foreach (var seg in bridge.segments)
                 foreach (var r in seg) r.enabled = false;
+            HideDecor(Model.channels.IndexOf(bridge));
             foreach (var d in new[] { bridge.a, bridge.b })
             {
                 blownOpenings.Add(d);
@@ -521,6 +575,14 @@ namespace UnderPressure
             foreach (var st in Model.staples) ShowPart(st, showStaples, animate, true);
             foreach (var kv in Model.clamps)
                 ShowPart(kv.Value, placed && Connected && joinedLocal.Contains(kv.Key) && !blownOpenings.Contains(kv.Key), animate, false);
+            // a merge's inlets stay capped until a pipe is joined on that side (an unused inlet can't leak)
+            foreach (var kv in Model.caps)
+            {
+                bool show = !(placed && joinedLocal.Contains(kv.Key));
+                if (kv.Value.gameObject.activeSelf == show) continue;
+                if (!show && animate) { Fx.Sparks(kv.Value.position, 6, 3f); Sfx.Play(Sfx.I != null ? Sfx.I.clank : null, 0.4f, 1.6f); }
+                ShowPart(kv.Value, show, animate, false);
+            }
         }
 
         static void ShowPart(Transform t, bool show, bool animate, bool isStaple)

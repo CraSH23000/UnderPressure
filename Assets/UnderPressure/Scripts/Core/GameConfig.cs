@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace UnderPressure
 {
-    public enum PipeType { Straight, Corner, Cross, Filter }
+    public enum PipeType { Straight, Corner, Cross, Filter, Drain, Merge, Outlet } // add new types at the end (saved as numbers)
 
     /// <summary>
     /// A liquid. Chamber liquids are chosen per chamber (the last entry whose fromChamber has been reached); entries
@@ -65,6 +65,14 @@ namespace UnderPressure
         public float countdownSeconds = 30f;
         [Tooltip("Seconds for liquid to travel through one pipe channel.")]
         public float secondsPerPiece = 2.6f;
+        [Tooltip("Seconds for liquid to travel through one channel of a filter piece (its input arm, then each outlet arm), at 1× flow. Slower than a normal pipe, so the streams a filter splits off give the team time to keep up.")]
+        public float filterSecondsPerPiece = 8f;
+        [Tooltip("Seconds for liquid to pour off a pipe's end into a drain, at 1× flow. Once it has, that stream is gone.")]
+        public float drainSecondsPerPiece = 1.5f;
+        [Tooltip("Seconds for liquid to travel through one arm of a merge piece (an inlet, then the outlet), at 1× flow. 2 = 4 s through, like a normal pipe.")]
+        public float mergeSecondsPerPiece = 2f;
+        [Tooltip("Seconds for liquid to travel the outlet's short inlet arm into its portal, at 1× flow.")]
+        public float outletSecondsPerPiece = 2f;
         public float spoutFillSeconds = 1.6f;
         [Tooltip("Flow speeds you can dial in by holding Use on the dispenser and pressing rotate. Index 'flowSpeedDefault' is where it starts.")]
         public float[] flowSpeedSteps = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f };
@@ -157,50 +165,20 @@ namespace UnderPressure
         public float stealCooldown = 0.75f;
 
         [Header("Items & vending machine")]
-        [Tooltip("The water bottle vending machine, against the back wall on the right (in the base and every chamber).")]
+        [Tooltip("The vending machines (in the base and every chamber). Every item's price, levels and stats are in the item table: Resources/ItemTable.asset (Under Pressure → Create Item Table).")]
         public bool enableVendingMachine = true;
-        [Tooltip("Price of water bottles, paid once from the shared bank (everyone gets one).")]
-        public int waterBottlePrice = 750;
-        [Tooltip("Sips in each bottle.")]
-        public int waterBottleCharges = 10;
-        [Tooltip("Seconds one sip lasts.")]
-        public float waterBottleBuffSeconds = 45f;
-        [Tooltip("Walking speed while the sip lasts (1 = normal).")]
-        public float waterBottleSpeedMultiplier = 1.2f;
-        [Tooltip("Dashes in a row while the sip lasts (normally 1).")]
-        public int waterBottleDashes = 2;
-        [Tooltip("Price of the first backpack (at the base). Each upgrade costs backpackPriceGrowth times the one before.")]
-        public int backpackPrice = 500;
-        [Tooltip("Each backpack upgrade costs this many times the previous one.")]
-        public float backpackPriceGrowth = 5f;
-        [Tooltip("Backpack upgrades available (the first purchase counts as 1).")]
-        public int backpackMaxLevel = 10;
-        [Tooltip("Spare pieces each backpack level holds.")]
-        public int backpackPiecesPerLevel = 1;
-        [Tooltip("A Count Ant (base): price, and how much more money everything pays (0.1 = +10%).")]
-        public int countAntPrice = 1500;
-        public float countAntBonus = 0.1f;
-        [Tooltip("Lucky Pirate's Foot (base): price, and extra luck (0.5 = every lucky chance is 1.5x as likely).")]
-        public int pirateFootPrice = 2000;
-        public float pirateFootLuck = 0.5f;
         [Range(0f, 1f)] [Tooltip("Lucky break: chance a filled pipe pays double (BONUS!). Luck raises it.")]
         public float bonusPipeChance = 0.05f;
-        [Tooltip("Funnel (chamber 2, needs the water bottle): price.")]
-        public int funnelPrice = 2500;
-        [Tooltip("Crossing Sign (chamber 3): price, and how many more crosses come down the belt (0.25 = +25%). Luck raises it.")]
-        public int crossingSignPrice = 3000;
-        public float crossingSignBoost = 0.25f;
-        [Tooltip("Filter piece: price of one (it goes straight into the buyer's hands), and the chamber its machine first appears in (then every chamber after).")]
-        public int filterPrice = 400;
-        [Tooltip("Price of the Spider Monkey Serum (base), paid once from the shared bank (everyone gets one).")]
-        public int serumPrice = 1800;
-        [Tooltip("Doses per serum. Each dose lasts a whole chamber.")]
-        public int serumCharges = 4;
-        [Tooltip("Once owned, the serum machine sells refills: everyone back to full doses for this much.")]
-        public int serumRefillPrice = 500;
-        [Tooltip("Price of the Spoon (base): dashes go through pipes.")]
-        public int spoonPrice = 2500;
-        public int filterFromChamber = 4;
+        [Tooltip("Outlet pay for the first liquid cleaner than water (FILTERED WATER), per pipe. Each step further from water doubles it (outletStepGrowth). Liquids that clean the lab when spilled (negative spillGrime) pay.")]
+        public float outletCleanPay = 1f;
+        [Tooltip("Outlet charge for the first liquid dirtier than water (DIRTY WATER), per pipe. Each step further from water doubles it. Liquids that grime the lab (positive spillGrime) cost; spillGrime 0 (plain WATER) is free.")]
+        public float outletDirtyCost = 0.5f;
+        [Tooltip("How much the outlet's pay or charge grows per step a liquid sits from water in the links (2 = doubles).")]
+        public float outletStepGrowth = 2f;
+        [Tooltip("Once every stream ends in an outlet (nothing can ever spill), the spout's slime gets mad: this many seconds of tantrum before it climbs into the pipes.")]
+        public float slimeAngerSeconds = 3f;
+        [Tooltip("How fast the angry slime crawls through the pipes to the nearest outlet (and back), in pipes per second.")]
+        public float slimeCrawlPipesPerSecond = 1f;
         [Tooltip("Every filter a stream has been through makes its pipes pay this much more (0.5 = +50% per filter), whichever way the filter took it: filtering is a risk, so it always pays.")]
         public float filterGradeBonus = 0.5f;
         [Tooltip("On top of that, a filtered stream pays this much more per step it sits away from water in the liquid links (each '+' is a step). Unfiltered spout liquid pays the plain rate.")]
@@ -215,6 +193,16 @@ namespace UnderPressure
         public float inventoryPadding = 28f;
         [Range(0.2f, 1f)] [Tooltip("Inventory background opacity (lower = more see-through).")]
         public float inventoryOpacity = 0.74f;
+
+        [Header("Workbench")]
+        [Tooltip("The workbench (middle of the left wall) and the Ama Zing! terminal next to it. Off = the room's left side goes back to its old width.")]
+        public bool enableWorkbench = true;
+        [Tooltip("Floor between the left belt and the left wall, wide enough for the bench and someone standing at it (it was 1.3 before the bench).")]
+        public float workbenchStripWidth = 2.4f;
+        [Tooltip("Pieces the bench's input end holds before any INPUT TRAY upgrade.")]
+        public int workbenchInputSlots = 3;
+        [Tooltip("Finished pieces the bench's output end holds before any OUTPUT RACK upgrade.")]
+        public int workbenchOutputSlots = 1;
 
         [Header("Pit")]
         [Tooltip("What it costs (from the bank) to reprint a critter that fell into the belt's exit pit.")]

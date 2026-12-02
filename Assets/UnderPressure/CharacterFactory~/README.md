@@ -7,7 +7,7 @@ Unity ignores this folder (its name ends in `~`).
 - `yeti.py`, `skeleton.py`, `chihuahua.py`, `sharc.py` and `slime.py`: each in S / M / L. `chihuahua.py` puts its own head on `human.py`'s body (the human itself is parked).
 - `export.py`: writes each species' `_S`, `_M` and `_L` FBX (e.g. `Yeti_S.fbx`).
 - `render.py`: studio preview renders.
-- `icons.py`: the UI icons and input glyphs (`python icons.py <out_dir>` for all, or `python icons.py badge` / `filter` / `new` / `backpack` for one).
+- `icons.py`: the UI icons and input glyphs (`python icons.py <out_dir>` for all, or `python icons.py badge` / `filter` / `drain` / `merge` / `outlet` / `new` / `backpack` for one).
 
 **Re-export into the game** (from this folder):
 

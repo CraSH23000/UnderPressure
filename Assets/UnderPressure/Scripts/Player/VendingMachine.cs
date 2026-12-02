@@ -77,8 +77,8 @@ namespace UnderPressure
             if (Item.consumable) return $"BUY A {Item.name}  ${Items.NextPrice(Item.id):N0}";
             string id = Item.id;
             int lvl = Items.Level(id), max = Items.MaxLevel(id);
-            if (lvl >= max && Item.refillPrice != null)
-                return Items.NeedsRefill(id) ? $"REFILL {Item.name}  ${Item.refillPrice(Game.Config):N0}" : $"{Item.name}: EVERYONE'S FULL";
+            if (lvl >= max && Item.refillPrice > 0)
+                return Items.NeedsRefill(id) ? $"REFILL {Item.name}  ${Item.refillPrice:N0}" : $"{Item.name}: EVERYONE'S FULL";
             if (lvl >= max) return max > 1 ? $"{Item.name} MAXED OUT (LV {lvl})" : "SOLD OUT (YOU ALL HAVE ONE)";
             if (lvl == 0 && Item.requires != null && !Items.TeamOwns(Item.requires)) return $"{Item.name}: NEEDS A {Items.Get(Item.requires)?.name}";
             if (lvl == 0) return $"BUY {Item.name}  ${Items.NextPrice(id):N0}";
@@ -246,6 +246,31 @@ namespace UnderPressure
                         Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.04f, 0.04f), new Vector3(0.03f, 0.04f, 0.03f), pipe, Quaternion.Euler(90, 0, 0), "Stem");
                         Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.07f, 0), new Vector3(0.05f, 0.05f, 0.05f), Mats.Lit(new Color(0.3f, 0.6f, 0.95f), 0.5f), null, "Canister");
                     });
+                    case Items.OutletPiece: return Mini(parent, localPos, scale, "MiniOutlet", (t, k) =>
+                    {
+                        var steel = Mats.Lit(new Color(0.6f, 0.62f, 0.68f), 0.6f, 0.8f);
+                        var portal = Mats.Lit(new Color(0.6f, 0.3f, 1f), 0.6f, 0f, new Color(0.5f, 0.2f, 1f) * 1.5f);
+                        Prims.Make(PrimitiveType.Cube, t, new Vector3(0, 0.01f, 0), new Vector3(0.12f, 0.02f, 0.08f), steel, null, "Base");
+                        Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.08f, 0), new Vector3(0.12f, 0.01f, 0.12f), portal, Quaternion.Euler(90, 0, 0), "Portal");
+                        Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.08f, 0.006f), new Vector3(0.14f, 0.008f, 0.14f), steel, Quaternion.Euler(90, 0, 0), "Ring");
+                    });
+                    case Items.MergePiece: return Mini(parent, localPos, scale, "MiniMerge", (t, k) =>
+                    {
+                        var pipe = Mats.Lit(new Color(0.85f, 0.87f, 0.9f), 0.6f, 0.3f);
+                        var orange = Mats.Lit(new Color(1f, 0.55f, 0.1f), 0.5f, 0f, new Color(0.9f, 0.4f, 0.05f) * 0.6f);
+                        Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.04f, 0), new Vector3(0.03f, 0.08f, 0.03f), pipe, Quaternion.Euler(0, 0, 90), "Bar");
+                        Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.04f, 0), new Vector3(0.03f, 0.08f, 0.03f), pipe, Quaternion.Euler(90, 0, 0), "Bar2");
+                        Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.06f, 0), new Vector3(0.06f, 0.035f, 0.06f), orange, null, "Hub");
+                    });
+                    case Items.DrainPiece: return Mini(parent, localPos, scale, "MiniDrain", (t, k) =>
+                    {
+                        var steel = Mats.Lit(new Color(0.62f, 0.65f, 0.7f), 0.6f, 0.8f);
+                        Prims.Make(PrimitiveType.Cube, t, new Vector3(0, 0.01f, 0), new Vector3(0.14f, 0.02f, 0.14f), Mats.Lit(new Color(0.05f, 0.05f, 0.06f), 0.5f), null, "Hole");
+                        for (int i = -2; i <= 2; i++)
+                            Prims.Make(PrimitiveType.Cube, t, new Vector3(i * 0.025f, 0.025f, 0), new Vector3(0.008f, 0.012f, 0.13f), steel, null, "Bar");
+                        Prims.Make(PrimitiveType.Cube, t, new Vector3(0, 0.025f, 0.068f), new Vector3(0.15f, 0.014f, 0.014f), steel, null, "Rim");
+                        Prims.Make(PrimitiveType.Cube, t, new Vector3(0, 0.025f, -0.068f), new Vector3(0.15f, 0.014f, 0.014f), steel, null, "Rim");
+                    });
                     case Items.SpiderSerum: return MakeSerum(parent, localPos, scale);
                     case Items.Spoon: return Mini(parent, localPos, scale, "MiniSpoon", (t, k) =>
                     {
@@ -343,7 +368,7 @@ namespace UnderPressure
             if (Item == null) return;
             if (Item.consumable) { priceText.text = "$" + ShortMoney(Items.NextPrice(Item.id)); return; }
             int lvl = Items.Level(Item.id), max = Items.MaxLevel(Item.id);
-            if (lvl >= max && Item.refillPrice != null) { priceText.text = "$" + ShortMoney(Item.refillPrice(Game.Config)); return; }
+            if (lvl >= max && Item.refillPrice > 0) { priceText.text = "$" + ShortMoney(Item.refillPrice); return; }
             priceText.text = lvl >= max ? (max > 1 ? "MAX" : "SOLD\nOUT") : "$" + ShortMoney(Items.NextPrice(Item.id));
         }
 
@@ -364,7 +389,7 @@ namespace UnderPressure
             string id = Item.id;
             if (Item.consumable) { BuyOne(p); return; }
             int lvl = Items.Level(id), max = Items.MaxLevel(id);
-            if (lvl >= max && Item.refillPrice != null) { Refill(); return; }
+            if (lvl >= max && Item.refillPrice > 0) { Refill(); return; }
             if (lvl >= max)
             {
                 Popup.Spawn(PromptAnchor, max > 1 ? "MAXED OUT" : "EVERYONE HAS ONE", Color.white, 34, 0.9f);
@@ -428,7 +453,7 @@ namespace UnderPressure
                 shake = 0.3f;
                 return;
             }
-            long price = Item.refillPrice(Game.Config);
+            long price = Item.refillPrice;
             if (Game.Bootstrap.Bank < price)
             {
                 Popup.Spawn(PromptAnchor, $"NEED ${price - Game.Bootstrap.Bank:N0} MORE", Mats.Danger, 36, 1f);
@@ -468,11 +493,13 @@ namespace UnderPressure
             Popup.Spawn(PromptAnchor, $"-${price:N0}", Mats.Danger, 40, 1f);
             Sfx.Play(Sfx.I != null ? Sfx.I.coin : null, 0.9f, 1f);
             Juice.Delay(0.2f, () => Sfx.Play(Sfx.I != null ? Sfx.I.clunk : null, 0.8f, 1.3f));
-            if (Item.id == Items.FilterPiece && p != null)
+            PipeType? type = Item.id == Items.FilterPiece ? PipeType.Filter : Item.id == Items.DrainPiece ? PipeType.Drain
+                : Item.id == Items.MergePiece ? PipeType.Merge : Item.id == Items.OutletPiece ? PipeType.Outlet : (PipeType?)null;
+            if (type.HasValue && p != null)
             {
-                var piece = PipePiece.Create(PipeType.Filter, 0, tray.position + Vector3.up * 0.2f);
+                var piece = PipePiece.Create(type.Value, 0, tray.position + Vector3.up * 0.2f);
                 p.ReceivePiece(piece);
-                Popup.Spawn(p.transform.position + Vector3.up * 1.8f, "+ FILTER", Color.Lerp(SignColor, Color.white, 0.3f), 30, 1.2f);
+                Popup.Spawn(p.transform.position + Vector3.up * 1.8f, "+ " + Item.name, Color.Lerp(SignColor, Color.white, 0.3f), 30, 1.2f);
             }
         }
 
@@ -480,6 +507,7 @@ namespace UnderPressure
         {
             if (item.id == Items.WaterBottle) return "WATER BOTTLES FOR EVERYONE!";
             if (item.id == Items.Backpack) return level == 1 ? "BACKPACKS FOR EVERYONE!" : $"BACKPACK LV {level}: {Backpacks.StageName(level)}";
+            if (level > 1 && item.Row(level) != null && !string.IsNullOrEmpty(item.Row(level).label)) return $"{item.name} LV {level}: {item.Row(level).label}"; // any upgradeable item's level names
             return level == 1 ? $"{item.name} FOR EVERYONE!" : $"{item.name} LV {level}!";
         }
 

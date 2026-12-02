@@ -277,6 +277,8 @@ namespace UnderPressure
             PlayerPrefs.DeleteKey(BankKey);
             bank = null;
             Items.ResetAll(); // bought items too (testing)
+            Recipes.ResetAll(); // and found blueprints
+            Kits.ResetAll();    // and tune-ups waiting at the bench
             PlayerPrefs.Save();
         }
     }

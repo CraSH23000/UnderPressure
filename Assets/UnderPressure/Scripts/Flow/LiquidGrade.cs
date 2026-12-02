@@ -216,7 +216,8 @@ namespace UnderPressure
             {
                 if (passes <= 0) return 1f;
                 var cfg = Game.Config;
-                return 1f + passes * (cfg != null ? cfg.filterGradeBonus : 0.5f) + Distance * (cfg != null ? cfg.filterDistanceBonus : 0.25f);
+                float m = 1f + passes * (cfg != null ? cfg.filterGradeBonus : 0.5f) + Distance * (cfg != null ? cfg.filterDistanceBonus : 0.25f);
+                return m * (1f + Items.Stat(Items.FilterTuneUp, ItemStats.PayBonus)); // the filter tune-up
             }
         }
 
@@ -281,6 +282,115 @@ namespace UnderPressure
             }
             distCache = dist; distList = list; distFrame = Time.frameCount;
             return dist;
+        }
+
+        /// <summary>
+        /// What an outlet pays (positive) or charges (negative) per pipe of this liquid it takes. You pay for grime and
+        /// get paid for cleaning: liquids that grime the lab when spilled (positive spillGrime) cost, ones that clean it
+        /// pay, plain water (0) is free. The first step from water pays outletCleanPay / costs outletDirtyCost, and each
+        /// further step in the links (Distance, each '+' counts) multiplies it by outletStepGrowth.
+        /// </summary>
+        public float OutletRate
+        {
+            get
+            {
+                var cfg = Game.Config;
+                float g = SpillGrime;
+                if (Mathf.Abs(g) < 1e-4f) return 0f;
+                int steps = Mathf.Max(1, Distance);
+                float m = Mathf.Pow(cfg != null ? cfg.outletStepGrowth : 2f, steps - 1);
+                float bonus = Items.Stat(Items.OutletTuneUp, ItemStats.RateBonus); // the outlet tune-up: pays more, charges less
+                return g < 0f ? (cfg != null ? cfg.outletCleanPay : 1f) * m * (1f + bonus) : -(cfg != null ? cfg.outletDirtyCost : 0.5f) * m * Mathf.Max(0f, 1f - bonus);
+            }
+        }
+
+        /// <summary>The same liquid (ignoring how many filters it went through).</summary>
+        public bool SameLiquid(LiquidGrade o) => liquidId == o.liquidId && (liquidId > 0 ? extra == o.extra && (extra == 0 || pure == o.pure) : water == o.water && level == o.level);
+
+        string Key => liquidId > 0 ? $"{liquidId}|{extra}|{(extra > 0 && pure ? 1 : 0)}" : $"w{(water ? 1 : 0)}|{level}";
+
+        /// <summary>Which of two is dirtier: the one that grimes the lab more if spilled, then the one further from water.</summary>
+        public static LiquidGrade Dirtier(LiquidGrade a, LiquidGrade b)
+        {
+            float ga = a.SpillGrime, gb = b.SpillGrime;
+            if (!Mathf.Approximately(ga, gb)) return ga > gb ? a : b;
+            return a.Distance >= b.Distance ? a : b;
+        }
+
+        /// <summary>
+        /// Two streams meeting in a merge piece. Walk the liquid links (purify / concentrate, either way) from one to
+        /// the other: an odd number of liquids between them gives the one in the middle (TOXIC SLIME + DIRTY WATER =
+        /// SLIME); an even number (including none) gives the dirtier of the two middle ones (TOXIC SLIME + WATER =
+        /// SLIME). So a filter's two outlets merged give back what went in. Liquids with no link between them: the
+        /// dirtier one. The result keeps the most filter passes of the two (for pay).
+        /// </summary>
+        public static LiquidGrade Mix(LiquidGrade a, LiquidGrade b)
+        {
+            LiquidGrade pick;
+            if (a.SameLiquid(b)) pick = a;
+            else
+            {
+                var path = PathBetween(a, b);
+                if (path == null) pick = Dirtier(a, b);
+                else
+                {
+                    int d = path.Count - 1;
+                    pick = d % 2 == 0 ? path[d / 2] : Dirtier(path[(d - 1) / 2], path[(d + 1) / 2]);
+                }
+            }
+            pick.passes = Mathf.Max(a.passes, b.passes);
+            if (pick.liquidId > 0) pick.level = Mathf.Min(Max, Mathf.Max(a.level, b.level));
+            return pick;
+        }
+
+        /// <summary>The shortest chain of liquids from a to b along the links (both ends included), or null.</summary>
+        static System.Collections.Generic.List<LiquidGrade> PathBetween(LiquidGrade a, LiquidGrade b)
+        {
+            // links only point forward (what a filter makes), so explore forward from both ends, then walk the
+            // discovered links both ways
+            var nodes = new System.Collections.Generic.Dictionary<string, LiquidGrade>();
+            var adj = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.HashSet<string>>();
+            void Link(string x, string y)
+            {
+                if (x == y) return;
+                if (!adj.TryGetValue(x, out var sx)) adj[x] = sx = new System.Collections.Generic.HashSet<string>();
+                if (!adj.TryGetValue(y, out var sy)) adj[y] = sy = new System.Collections.Generic.HashSet<string>();
+                sx.Add(y); sy.Add(x);
+            }
+            foreach (var start in new[] { a, b })
+            {
+                var q = new System.Collections.Generic.Queue<(LiquidGrade g, int depth)>();
+                q.Enqueue((start, 0));
+                nodes[start.Key] = start;
+                while (q.Count > 0)
+                {
+                    var (g, depth) = q.Dequeue();
+                    if (depth >= 14 || nodes.Count > 200) continue;
+                    foreach (var n in new[] { g.Purified, g.Concentrated })
+                    {
+                        string k = n.Key;
+                        Link(g.Key, k);
+                        if (nodes.ContainsKey(k)) continue;
+                        nodes[k] = n;
+                        q.Enqueue((n, depth + 1));
+                    }
+                }
+            }
+            string from = a.Key, to = b.Key;
+            var prev = new System.Collections.Generic.Dictionary<string, string> { [from] = null };
+            var bq = new System.Collections.Generic.Queue<string>();
+            bq.Enqueue(from);
+            while (bq.Count > 0 && !prev.ContainsKey(to))
+            {
+                string x = bq.Dequeue();
+                if (!adj.TryGetValue(x, out var nx)) continue;
+                foreach (var y in nx) if (!prev.ContainsKey(y)) { prev[y] = x; bq.Enqueue(y); }
+            }
+            if (!prev.ContainsKey(to)) return null;
+            var path = new System.Collections.Generic.List<LiquidGrade>();
+            for (string k = to; k != null; k = prev[k]) path.Add(k == from ? a : k == to ? b : nodes[k]);
+            path.Reverse();
+            return path;
         }
 
         public bool Same(LiquidGrade o) => water == o.water && level == o.level && liquidId == o.liquidId && extra == o.extra && pure == o.pure && passes == o.passes;

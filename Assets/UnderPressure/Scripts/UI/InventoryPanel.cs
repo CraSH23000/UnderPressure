@@ -14,7 +14,7 @@ namespace UnderPressure
     {
         const int MaxRows = 5, Slots = 3;
 
-        public struct Row { public string name, right, icon; public bool selected; }
+        public struct Row { public string name, right, icon; public bool selected, header; } // header: a section title, not an item
         public struct Slot { public string key, icon; public bool highlight; }
 
         /// <summary>Everything the panel shows this frame.</summary>
@@ -28,6 +28,10 @@ namespace UnderPressure
             public bool assignHint;          // the highlighted item isn't on a button yet
             // details page (null name = list page)
             public string detailName, detailIcon, detailBody, detailUseKey, detailNote;
+            public string detailUseText;     // the words before the use key on the details page (default "Use with")
+            public bool hideSlots;           // no item-button bar (the Ama Zing! order screen)
+            public bool hideBack;
+            public float widthScale = 1f;    // wider than the inventory (the Ama Zing! order screen)            // no "[Use] BACK" line on the details page (when Use does something else there)
         }
 
         RectTransform root, panel;
@@ -195,7 +199,7 @@ namespace UnderPressure
             else if (det != wasDetails) { pop = 0.6f; Sfx.Play(Sfx.I != null ? Sfx.I.tick : null, 0.5f, det ? 1.7f : 1.2f); }
             wasDetails = det;
 
-            float w = W, rowH = RowH, pad = Pad, inner = w - pad * 2f;
+            float w = W * Mathf.Max(0.5f, v.widthScale), rowH = RowH, pad = Pad, inner = w - pad * 2f;
             float glyphH = rowH * 0.62f;
             panel.sizeDelta = new Vector2(w, Mathf.Max(panel.sizeDelta.y, 100f)); // width first, so wrapped text measures right
 
@@ -248,6 +252,18 @@ namespace UnderPressure
                 At(rowName[i].rectTransform, nameX, 0f, Mathf.Max(10f, rightEdge - 200f - nameX), ih);
                 rowBg[i].color = sel ? new Color(color.r, color.g, color.b, 0.42f) : new Color(1f, 1f, 1f, 0.05f);
                 rowName[i].color = sel ? Color.white : new Color(1f, 1f, 1f, 0.7f);
+                if (row.header)
+                {
+                    // a section title: small, in the panel's colour, no box
+                    rowIcon[i].enabled = false;
+                    rowKey[i].gameObject.SetActive(false);
+                    rowChevron[i].gameObject.SetActive(false);
+                    rowBg[i].color = new Color(0f, 0f, 0f, 0f);
+                    rowName[i].fontSize = F(26);
+                    rowName[i].color = color;
+                    rowRight[i].text = "";
+                    At(rowName[i].rectTransform, 12f, ih * 0.25f, inner - 24f, ih * 0.75f);
+                }
             }
             // ▲▼ only when there's something to scroll to
             bool arrows = !det && n > 1;
@@ -277,8 +293,8 @@ namespace UnderPressure
             detUse.gameObject.SetActive(useLine);
             detUseKey.gameObject.SetActive(useLine);
             detNote.gameObject.SetActive(noteLine);
-            backKey.gameObject.SetActive(det);
-            backText.gameObject.SetActive(det);
+            backKey.gameObject.SetActive(det && !v.hideBack);
+            backText.gameObject.SetActive(det && !v.hideBack);
             if (det)
             {
                 float iconS = rowH * 1.7f;
@@ -295,7 +311,7 @@ namespace UnderPressure
                 if (useLine)
                 {
                     detUse.fontSize = F(32);
-                    detUse.text = "Use with";
+                    detUse.text = v.detailUseText ?? "Use with";
                     float uw = detUse.preferredWidth + 14f;
                     At(detUse.rectTransform, tx, ty, uw, glyphH);
                     detUseKey.Set(v.detailUseKey, v.pad, glyphH);
@@ -321,7 +337,9 @@ namespace UnderPressure
                 y = Mathf.Max(y, 14f + titleH + 8f + Mathf.Max(Mathf.Min(v.rows.Length, MaxRows), 1) * rowH);
             }
 
-            // ---- button bar: what's on each item button
+            // ---- button bar: what's on each item button (not on the order screen)
+            for (int i = 0; i < Slots; i++) { slotEdge[i].gameObject.SetActive(!v.hideSlots); slotKey[i].gameObject.SetActive(!v.hideSlots); }
+            if (v.hideSlots) assignHint.gameObject.SetActive(false);
             y += 12f;
             bool hasItems = v.rows.Length > 0;
             assignHint.gameObject.SetActive(hasItems && v.assignHint && !det);
@@ -332,6 +350,7 @@ namespace UnderPressure
             }
             if (hasItems && !det) y += F(22) + 14f;
             float slotS = rowH * 1.15f, gap = slotS * 0.45f;
+            if (!v.hideSlots) {
             float barW = Slots * slotS + (Slots - 1) * gap, bx = (w - barW) * 0.5f;
             float pulse = 0.5f + 0.5f * Mathf.Sin(t * 6f);
             for (int i = 0; i < Slots; i++)
@@ -353,7 +372,8 @@ namespace UnderPressure
                 slotKey[i].Place(sx + (slotS - slotKey[i].Width) * 0.5f, y + slotS + 8f);
                 slotKey[i].SetScale(waiting ? 1f + 0.06f * pulse : 1f);
             }
-            y += slotS + 8f + glyphH + 18f;
+            }
+            if (!v.hideSlots) y += slotS + 8f + glyphH + 18f;
 
             float h = y;
             panel.sizeDelta = new Vector2(w, h);

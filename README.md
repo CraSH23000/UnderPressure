@@ -65,7 +65,7 @@ git clone https://github.com/CraSH23000/UnderPressure.git
    If the scene is missing or broken, use the menu **Under Pressure → Create Playable Scene**.
 3. To make a player build: **File → Build Profiles → Windows → Build**. The editor script `UnderPressureBuild` runs first and saves the keep-alive materials that pull the URP shaders into the build (you can also run **Under Pressure → Prepare Shaders For Build** by hand). Without them a build shows only an empty sky.
 
-Every gameplay number is tunable in the `GameConfig` asset (`Assets/UnderPressure/GameConfig.asset`), even during Play mode.
+Every gameplay number is tunable in the `GameConfig` asset (`Assets/UnderPressure/GameConfig.asset`), and every shop item's prices, levels and stats in the item table (`Assets/UnderPressure/Resources/ItemTable.asset`), even during Play mode.
 
 ## Project layout
 

@@ -2,26 +2,56 @@ using UnityEngine;
 
 namespace UnderPressure
 {
-    /// <summary>An item a player can carry in their inventory.</summary>
+    /// <summary>
+    /// A shop item: its text, where its machine stands, and its level table (one row per level: label, price, stats).
+    /// The data lives in the item table (Resources/ItemTable.asset); see ItemTable.
+    /// </summary>
+    [System.Serializable]
     public class ItemDef
     {
-        public string id, name, description;
-        public string effect;        // what it does, in plain words (shown under the flavour text in the details)
-        public bool active;          // used with an item button (otherwise passive)
-        public string passiveLabel;  // shown instead of a button for passive items, e.g. "ALWAYS ON", "ON DASH"
+        [Tooltip("Saved with purchases (up_own_<id>) and used by the code: don't rename.")]
+        public string id;
+        public string name;
+        [TextArea(2, 5)] public string description;
+        [Tooltip("What it does, in plain words (shown under the description on its details page).")]
+        [TextArea(1, 3)] public string effect;
+        [Tooltip("Used with an item button (otherwise passive).")]
+        public bool active;
+        [Tooltip("Shown instead of a button for passive items, e.g. ALWAYS ON, ON DASH.")]
+        public string passiveLabel;
         public bool hasCharges;
-        public string icon;          // Resources/Icons/<icon>.png
-        // ---- the shop
-        public int chamber;          // where its vending machine stands: 0 = the base, n = chamber n
-        public string signText;      // short name on the machine's lit sign
+        [Tooltip("Resources/Icons/<icon>.png")]
+        public string icon;
+
+        [Header("Shop")]
+        [Tooltip("Where its vending machine stands: 0 = the base, n = chamber n, -1 = only via 'every chamber from'.")]
+        public int chamber;
+        [Tooltip("Also sold in every chamber from this one on (0 = no).")]
+        public int everyChamberFrom;
+        [Tooltip("Bought one at a time by whoever presses the button (a piece goes straight into their hands).")]
+        public bool consumable;
+        [Tooltip("Another item the team must own first (the funnel needs the bottle).")]
+        public string requires;
+        [Tooltip("A workbench upgrade: applied to the bench rather than carried (not in anyone's inventory), and sold at the bench rather than from a vending machine.")]
+        public bool workbench;
+        [Tooltip("Once owned and maxed, its machine sells refills (everyone back to full charges) for this much. 0 = no refills.")]
+        public long refillPrice;
+        [Tooltip("Short name on the machine's lit sign.")]
+        public string signText;
         public Color signColor = new Color(0.25f, 0.6f, 1f);
-        public System.Func<GameConfig, int> basePrice;   // price of the first one
-        public System.Func<GameConfig, float> priceGrowth; // each upgrade costs this many times the last
-        public System.Func<GameConfig, int> maxLevel;    // 1 = buy once; more = upgradeable
-        public string requires;      // another item the team must own first (the funnel needs the bottle)
-        public bool consumable;      // bought one at a time by whoever presses the button (the filter piece goes into their hands)
-        public System.Func<GameConfig, int> everyChamberFrom; // sold in every chamber from this one on (besides its own)
-        public System.Func<GameConfig, int> refillPrice; // once owned, its machine sells refills (everyone back to full charges)
+
+        [Header("Levels (one row per level; a one-off item has one)")]
+        public System.Collections.Generic.List<ItemLevel> levels = new System.Collections.Generic.List<ItemLevel>();
+
+        /// <summary>How many levels it has (1 = buy once).</summary>
+        public int MaxLevel => Mathf.Max(1, levels != null ? levels.Count : 0);
+
+        /// <summary>The row for a level (1-based), clamped to the table; null if there are no rows.</summary>
+        public ItemLevel Row(int level)
+        {
+            if (levels == null || levels.Count == 0) return null;
+            return levels[Mathf.Clamp(level, 1, levels.Count) - 1];
+        }
     }
 
     /// <summary>
@@ -37,86 +67,30 @@ namespace UnderPressure
         public const string CrossingSign = "crossing";
         public const string Funnel = "funnel";
         public const string FilterPiece = "filter";
+        public const string DrainPiece = "drain";
+        public const string MergePiece = "merge";
+        public const string OutletPiece = "outlet";
+        public const string BenchSpeed = "benchspeed";
+        public const string BenchInput = "benchinput";
+        public const string BenchOutput = "benchoutput";
+        public const string BenchAuto = "benchauto";
+        public const string FilterTuneUp = "filtertune";
+        public const string OutletTuneUp = "outlettune";
+        public const string MergeTuneUp = "mergetune";
         public const string SpiderSerum = "serum";
         public const string Spoon = "spoon";
         public const int Slots = 3;
 
-        public static readonly ItemDef[] All =
-        {
-            new ItemDef
-            {
-                id = Backpack, name = "BACKPACK", active = true, icon = "item_backpack",
-                description = "Carry spare pieces on your back. Its button stows the piece in your hands, or takes one out. Grabbing a piece with full hands stows yours too, and placing one pops out the next.",
-                chamber = 0, signText = "PACKS", signColor = new Color(0.95f, 0.55f, 0.15f),
-                basePrice = c => c.backpackPrice, priceGrowth = c => c.backpackPriceGrowth, maxLevel = c => c.backpackMaxLevel,
-            },
-            new ItemDef
-            {
-                id = CountAnt, name = "A COUNT ANT", active = false, passiveLabel = "ALWAYS ON", icon = "item_ant",
-                description = "A tiny accountant. Every dollar the team earns comes in a little higher.",
-                chamber = 0, signText = "ANT", signColor = new Color(0.6f, 0.4f, 0.95f),
-                basePrice = c => c.countAntPrice, priceGrowth = c => 1f, maxLevel = c => 1,
-            },
-            new ItemDef
-            {
-                id = PirateFoot, name = "LUCKY PIRATE'S FOOT", active = false, passiveLabel = "ALWAYS ON", icon = "item_pegleg",
-                description = "It's just a peg leg. Raises the team's luck: every lucky break is a little more likely, and you'll see LUCKY! when it was the foot.",
-                chamber = 0, signText = "LUCK", signColor = new Color(0.3f, 0.85f, 0.35f),
-                basePrice = c => c.pirateFootPrice, priceGrowth = c => 1f, maxLevel = c => 1,
-            },
-            new ItemDef
-            {
-                id = SpiderSerum, name = "SPIDER MONKEY SERUM", active = true, hasCharges = true, icon = "item_serum",
-                description = "Lab-grade monkey business. One dose lasts the whole chamber.",
-                effect = "Climb and vault over pipes just by walking into them, and move along the top at full walking speed.",
-                chamber = 0, signText = "SERUM", signColor = new Color(0.9f, 0.3f, 0.75f),
-                basePrice = c => c.serumPrice, priceGrowth = c => 1f, maxLevel = c => 1, refillPrice = c => c.serumRefillPrice,
-            },
-            new ItemDef
-            {
-                id = Spoon, name = "SPOON", active = false, passiveLabel = "ON DASH", icon = "item_spoon",
-                description = "Pipes aren't real, they can't hurt you.",
-                effect = "Dash through pipes.",
-                chamber = 0, signText = "SPOON", signColor = new Color(0.75f, 0.8f, 0.88f),
-                basePrice = c => c.spoonPrice, priceGrowth = c => 1f, maxLevel = c => 1,
-            },
-            new ItemDef
-            {
-                id = WaterBottle, name = "WATER BOTTLE", active = true, hasCharges = true, icon = "item_bottle",
-                description = "Walk faster and dash twice.",
-                chamber = 1, signText = "H2O", signColor = new Color(0.25f, 0.6f, 1f),
-                basePrice = c => c.waterBottlePrice, priceGrowth = c => 1f, maxLevel = c => 1,
-            },
-            new ItemDef
-            {
-                id = Funnel, name = "FUNNEL", active = false, passiveLabel = "ON SPILL", icon = "item_funnel", requires = WaterBottle,
-                description = "Fits your water bottle. Stand in the leak at the end of a chamber to catch it: water refills your bottle; anything else contaminates it, with side effects when you drink.",
-                chamber = 2, signText = "FUNNEL", signColor = new Color(0.95f, 0.75f, 0.2f),
-                basePrice = c => c.funnelPrice, priceGrowth = c => 1f, maxLevel = c => 1,
-            },
-            new ItemDef
-            {
-                id = FilterPiece, name = "FILTER PIECE", active = false, consumable = true, icon = "item_filter",
-                description = "A T-shaped pipe that splits whatever goes in: purified water out one side, the concentrate out the other.",
-                chamber = -1, signText = "FILTER", signColor = new Color(0.3f, 0.85f, 0.95f),
-                basePrice = c => c.filterPrice, priceGrowth = c => 1f, maxLevel = c => 1, everyChamberFrom = c => c.filterFromChamber,
-            },
-            new ItemDef
-            {
-                id = CrossingSign, name = "CROSSING SIGN", active = false, passiveLabel = "ALWAYS ON", icon = "item_crossing",
-                description = "A crossing guard's sign. More crosses come down the belt, and each extra one arrives with the sign held over it.",
-                chamber = 3, signText = "STOP", signColor = new Color(0.95f, 0.2f, 0.2f),
-                basePrice = c => c.crossingSignPrice, priceGrowth = c => 1f, maxLevel = c => 1,
-            },
-        };
+        /// <summary>Every shop item, in catalogue order (from the item table).</summary>
+        public static System.Collections.Generic.List<ItemDef> All => ItemTable.Current.items;
 
         // ------------------------------------------------------------------ team stats from passives
 
         /// <summary>Every dollar earned is multiplied by this (the Count Ant).</summary>
-        public static float MoneyMultiplier => 1f + (TeamOwns(CountAnt) && Cfg != null ? Cfg.countAntBonus : 0f);
+        public static float MoneyMultiplier => 1f + Stat(CountAnt, ItemStats.MoneyBonus);
 
         /// <summary>Extra luck: every lucky-break chance is multiplied by (1 + Luck). The pirate's foot.</summary>
-        public static float Luck => TeamOwns(PirateFoot) && Cfg != null ? Cfg.pirateFootLuck : 0f;
+        public static float Luck => Stat(PirateFoot, ItemStats.Luck);
 
         /// <summary>Roll a lucky break with base chance 'chance' (boosted by Luck). 'lucky' = it only happened thanks to luck.</summary>
         public static bool Roll(float chance, out bool lucky)
@@ -149,17 +123,42 @@ namespace UnderPressure
             var own = ForChamber(chamber);
             if (own != null) l.Add(own);
             foreach (var d in All)
-                if (d.everyChamberFrom != null && Cfg != null && chamber >= d.everyChamberFrom(Cfg) && !l.Contains(d)) l.Add(d);
+                if (d.everyChamberFrom > 0 && chamber >= d.everyChamberFrom && !l.Contains(d)) l.Add(d);
             return l;
         }
 
         public static ItemDef Get(string id)
         {
-            foreach (var d in All) if (d.id == id) return d;
+            foreach (var d in All) if (d != null && d.id == id) return d;
             return null;
         }
 
         static GameConfig Cfg => Game.Config;
+
+        /// <summary>A stat of an item at the team's current level (0 if the team doesn't have it).</summary>
+        public static float Stat(string id, string key, float fallback = 0f)
+        {
+            int lvl = Level(id);
+            if (lvl <= 0) return fallback;
+            var row = Get(id)?.Row(lvl);
+            return row != null ? row.Get(key, fallback) : fallback;
+        }
+
+        /// <summary>A stat of an item at a given level (1-based), owned or not (for showing what you'd get).</summary>
+        public static float StatAt(string id, string key, int level, float fallback = 0f)
+        {
+            var row = Get(id)?.Row(level);
+            return row != null ? row.Get(key, fallback) : fallback;
+        }
+
+        /// <summary>A level's name (the backpack's stage names), or the item's name if the row has none.</summary>
+        public static string LevelLabel(string id, int level)
+        {
+            var d = Get(id);
+            if (d == null) return "";
+            var row = d.Row(level);
+            return row != null && !string.IsNullOrEmpty(row.label) ? row.label : d.name;
+        }
 
         // ------------------------------------------------------------------ ownership (team) and charges (per player)
 
@@ -180,18 +179,19 @@ namespace UnderPressure
         public static int MaxLevel(string id)
         {
             var d = Get(id);
-            return d != null && d.maxLevel != null && Cfg != null ? Mathf.Max(1, d.maxLevel(Cfg)) : 1;
+            return d != null ? d.MaxLevel : 1;
         }
 
         public static bool Maxed(string id) => Level(id) >= MaxLevel(id);
 
-        /// <summary>What the next one costs: the base price, times the growth for every one already bought.</summary>
+        /// <summary>What the next one costs: the price on the next level's row (a consumable: its one row).</summary>
         public static long NextPrice(string id)
         {
             var d = Get(id);
-            if (d == null || Cfg == null || d.basePrice == null) return 0;
-            double p = d.basePrice(Cfg) * System.Math.Pow(d.priceGrowth != null ? d.priceGrowth(Cfg) : 1f, Level(id));
-            return (long)System.Math.Min(p, long.MaxValue / 2);
+            if (d == null) return 0;
+            if (d.consumable) return d.Row(1)?.price ?? 0;   // each one costs the same
+            var row = d.Row(Level(id) + 1);                  // the next level's row (the last one once maxed)
+            return row != null ? row.price : 0;
         }
 
         public static bool Has(int slot, string id) { var d = Get(id); return d != null && !d.consumable && TeamOwns(id); }
@@ -205,10 +205,9 @@ namespace UnderPressure
 
         public static int MaxCharges(string id)
         {
-            if (Cfg == null) return 1;
-            if (id == WaterBottle) return Mathf.Max(1, Cfg.waterBottleCharges);
-            if (id == SpiderSerum) return Mathf.Max(1, Cfg.serumCharges);
-            return 1;
+            // at the team's level, or level 1 if nobody's bought it yet
+            int lvl = Mathf.Max(1, Level(id));
+            return Mathf.Max(1, Mathf.RoundToInt(StatAt(id, ItemStats.Charges, lvl, 1f)));
         }
 
         /// <summary>Would a refill do anything? (Someone in the room is short of full charges.)</summary>
@@ -262,7 +261,7 @@ namespace UnderPressure
         public static System.Collections.Generic.List<ItemDef> Owned(int slot)
         {
             var l = new System.Collections.Generic.List<ItemDef>();
-            foreach (var d in All) if (Has(slot, d.id)) l.Add(d);
+            foreach (var d in All) if (!d.workbench && Has(slot, d.id)) l.Add(d); // (bench upgrades live on the bench)
             return l;
         }
 

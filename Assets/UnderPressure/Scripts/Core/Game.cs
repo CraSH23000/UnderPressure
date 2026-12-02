@@ -28,6 +28,8 @@ namespace UnderPressure
             Closet.All.Clear();
             VendingMachine.All.Clear();
             Progress.TakePending();
+            ItemTable.ClearCache();
+            RecipeBook.ClearCache();
         }
     }
 }

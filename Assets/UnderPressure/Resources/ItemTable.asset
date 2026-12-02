@@ -1,0 +1,569 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8f130b0888c68014d8d1c7cc55b2d089, type: 3}
+  m_Name: ItemTable
+  m_EditorClassIdentifier: Assembly-CSharp::UnderPressure.ItemTable
+  items:
+  - id: backpack
+    name: BACKPACK
+    description: 'Carry spare pieces on your back. Only its button uses it: stow the piece in your hands, swap it for the top piece when the pack is full, or take the top one out with empty hands.'
+    effect: 
+    active: 1
+    passiveLabel: 
+    hasCharges: 0
+    icon: item_backpack
+    chamber: 0
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: PACKS
+    signColor: {r: 0.95, g: 0.55, b: 0.15, a: 1}
+    levels:
+    - label: BACKPACK
+      price: 500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 1
+    - label: FANNY PACK ATTACHMENT
+      price: 2500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 2
+    - label: HOVER RIG
+      price: 12500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 3
+    - label: TALLER BEAM
+      price: 62500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 4
+    - label: TWIN EMITTERS
+      price: 312500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 5
+    - label: SAFETY TRIM
+      price: 1562500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 6
+    - label: STABILIZER FINS
+      price: 7812500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 7
+    - label: OVERCLOCKED BEAM
+      price: 39062500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 8
+    - label: EXPERIMENTAL FIELD
+      price: 195312500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 9
+    - label: HALO TOWER
+      price: 976562500
+      ingredients: []
+      stats:
+      - key: pieces
+        value: 10
+  - id: ant
+    name: A COUNT ANT
+    description: A tiny accountant. Every dollar the team earns comes in a little higher.
+    effect: 
+    active: 0
+    passiveLabel: ALWAYS ON
+    hasCharges: 0
+    icon: item_ant
+    chamber: 0
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: ANT
+    signColor: {r: 0.6, g: 0.4, b: 0.95, a: 1}
+    levels:
+    - label: 
+      price: 1500
+      ingredients: []
+      stats:
+      - key: money bonus
+        value: 0.1
+  - id: pegleg
+    name: LUCKY PIRATE'S FOOT
+    description: 'It''s just a peg leg. Raises the team''s luck: every lucky break is a little more likely, and you''ll see LUCKY! when it was the foot.'
+    effect: 
+    active: 0
+    passiveLabel: ALWAYS ON
+    hasCharges: 0
+    icon: item_pegleg
+    chamber: 0
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: LUCK
+    signColor: {r: 0.3, g: 0.85, b: 0.35, a: 1}
+    levels:
+    - label: 
+      price: 2000
+      ingredients: []
+      stats:
+      - key: luck
+        value: 0.5
+  - id: serum
+    name: SPIDER MONKEY SERUM
+    description: Lab-grade monkey business. One dose lasts the whole chamber.
+    effect: Climb and vault over pipes just by walking into them, and move along the top at full walking speed.
+    active: 1
+    passiveLabel: 
+    hasCharges: 1
+    icon: item_serum
+    chamber: 0
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 0
+    refillPrice: 500
+    signText: SERUM
+    signColor: {r: 0.9, g: 0.3, b: 0.75, a: 1}
+    levels:
+    - label: 
+      price: 1800
+      ingredients: []
+      stats:
+      - key: charges
+        value: 4
+  - id: spoon
+    name: SPOON
+    description: Pipes aren't real, they can't hurt you.
+    effect: Dash through pipes.
+    active: 0
+    passiveLabel: ON DASH
+    hasCharges: 0
+    icon: item_spoon
+    chamber: 0
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: SPOON
+    signColor: {r: 0.75, g: 0.8, b: 0.88, a: 1}
+    levels:
+    - label: 
+      price: 2500
+      ingredients: []
+      stats: []
+  - id: bottle
+    name: WATER BOTTLE
+    description: Walk faster and dash twice.
+    effect: 
+    active: 1
+    passiveLabel: 
+    hasCharges: 1
+    icon: item_bottle
+    chamber: 1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: H2O
+    signColor: {r: 0.25, g: 0.6, b: 1, a: 1}
+    levels:
+    - label: 
+      price: 400
+      ingredients: []
+      stats:
+      - key: charges
+        value: 10
+      - key: buff seconds
+        value: 45
+      - key: speed
+        value: 1.2
+      - key: dashes
+        value: 2
+  - id: funnel
+    name: FUNNEL
+    description: 'Fits your water bottle. Stand in the leak at the end of a chamber to catch it: water refills your bottle; anything else contaminates it, with side effects when you drink.'
+    effect: 
+    active: 0
+    passiveLabel: ON SPILL
+    hasCharges: 0
+    icon: item_funnel
+    chamber: 2
+    everyChamberFrom: 0
+    consumable: 0
+    requires: bottle
+    workbench: 0
+    refillPrice: 0
+    signText: FUNNEL
+    signColor: {r: 0.95, g: 0.75, b: 0.2, a: 1}
+    levels:
+    - label: 
+      price: 2500
+      ingredients: []
+      stats: []
+  - id: filter
+    name: FILTER PIECE
+    description: 'A T-shaped pipe that splits whatever goes in: purified water out one side, the concentrate out the other.'
+    effect: 
+    active: 0
+    passiveLabel: 
+    hasCharges: 0
+    icon: item_filter
+    chamber: -1
+    everyChamberFrom: 4
+    consumable: 1
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: FILTER
+    signColor: {r: 0.3, g: 0.85, b: 0.95, a: 1}
+    levels:
+    - label: 
+      price: 400
+      ingredients: []
+      stats: []
+  - id: outlet
+    name: OUTLET
+    description: 'A disposal portal. Liquid piped into it is gone, billed per pipe it would have filled: dumping grime costs money, anything that cleans pays. Plain water is free. The slime in the spout won''t like it.'
+    effect: 
+    active: 0
+    passiveLabel: 
+    hasCharges: 0
+    icon: item_outlet
+    chamber: -1
+    everyChamberFrom: 4
+    consumable: 1
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: OUTLET
+    signColor: {r: 0.7, g: 0.35, b: 1, a: 1}
+    levels:
+    - label: 
+      price: 600
+      ingredients: []
+      stats: []
+  - id: merge
+    name: MERGE PIECE
+    description: Three inlets and one outlet (the arrow points out). Streams that meet in it mix into the liquid halfway between them. Unused inlets stay capped; pushing liquid in at the outlet spills.
+    effect: 
+    active: 0
+    passiveLabel: 
+    hasCharges: 0
+    icon: item_merge
+    chamber: -1
+    everyChamberFrom: 4
+    consumable: 1
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: MERGE
+    signColor: {r: 1, g: 0.55, b: 0.1, a: 1}
+    levels:
+    - label: 
+      price: 300
+      ingredients: []
+      stats: []
+  - id: drain
+    name: DRAIN
+    description: 'A drain grate for the floor. Any pipe that ends next to it, on any side, pours into it: that stream is gone, no spill. No pay either.'
+    effect: 
+    active: 0
+    passiveLabel: 
+    hasCharges: 0
+    icon: item_drain
+    chamber: -1
+    everyChamberFrom: 4
+    consumable: 1
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: DRAIN
+    signColor: {r: 0.55, g: 0.6, b: 0.68, a: 1}
+    levels:
+    - label: 
+      price: 250
+      ingredients: []
+      stats: []
+  - id: crossing
+    name: CROSSING SIGN
+    description: A crossing guard's sign. More crosses come down the belt, and each extra one arrives with the sign held over it.
+    effect: 
+    active: 0
+    passiveLabel: ALWAYS ON
+    hasCharges: 0
+    icon: item_crossing
+    chamber: 3
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: STOP
+    signColor: {r: 0.95, g: 0.2, b: 0.2, a: 1}
+    levels:
+    - label: 
+      price: 3000
+      ingredients: []
+      stats:
+      - key: cross boost
+        value: 0.25
+  - id: benchspeed
+    name: QUICK HANDS
+    description: Better tools for the workbench. Every build goes faster.
+    effect: 
+    active: 0
+    passiveLabel: WORKBENCH
+    hasCharges: 0
+    icon: item_bench_speed
+    chamber: -1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 1
+    refillPrice: 0
+    signText: FAST
+    signColor: {r: 0.95, g: 0.8, b: 0.25, a: 1}
+    levels:
+    - label: QUICK HANDS
+      price: 800
+      ingredients: []
+      stats:
+      - key: build speed
+        value: 1.25
+    - label: POWER TOOLS
+      price: 2400
+      ingredients: []
+      stats:
+      - key: build speed
+        value: 1.5
+    - label: PNEUMATIC RIG
+      price: 7200
+      ingredients: []
+      stats:
+      - key: build speed
+        value: 2
+    - label: ROBOT ARM
+      price: 21600
+      ingredients: []
+      stats:
+      - key: build speed
+        value: 3
+  - id: benchinput
+    name: INPUT TRAY
+    description: 'A longer tray on the bench''s input end: it holds more pieces waiting to be used.'
+    effect: 
+    active: 0
+    passiveLabel: WORKBENCH
+    hasCharges: 0
+    icon: item_bench_input
+    chamber: -1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 1
+    refillPrice: 0
+    signText: IN
+    signColor: {r: 0.3, g: 0.75, b: 0.95, a: 1}
+    levels:
+    - label: 
+      price: 600
+      ingredients: []
+      stats:
+      - key: input slots
+        value: 4
+    - label: 
+      price: 1800
+      ingredients: []
+      stats:
+      - key: input slots
+        value: 5
+    - label: 
+      price: 5400
+      ingredients: []
+      stats:
+      - key: input slots
+        value: 6
+    - label: 
+      price: 16200
+      ingredients: []
+      stats:
+      - key: input slots
+        value: 8
+  - id: benchoutput
+    name: OUTPUT RACK
+    description: 'A rack on the bench''s output end: more finished pieces can wait there.'
+    effect: 
+    active: 0
+    passiveLabel: WORKBENCH
+    hasCharges: 0
+    icon: item_bench_output
+    chamber: -1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 1
+    refillPrice: 0
+    signText: OUT
+    signColor: {r: 0.35, g: 0.9, b: 0.45, a: 1}
+    levels:
+    - label: 
+      price: 600
+      ingredients: []
+      stats:
+      - key: output slots
+        value: 2
+    - label: 
+      price: 1800
+      ingredients: []
+      stats:
+      - key: output slots
+        value: 3
+    - label: 
+      price: 5400
+      ingredients: []
+      stats:
+      - key: output slots
+        value: 4
+  - id: benchauto
+    name: BENCH AUTOMATION
+    description: 'The bench learns to work on its own: start a build and walk away, then keep building the same piece, then build whatever it has the pieces for.'
+    effect: 
+    active: 0
+    passiveLabel: WORKBENCH
+    hasCharges: 0
+    icon: item_bench_auto
+    chamber: -1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 1
+    refillPrice: 0
+    signText: AUTO
+    signColor: {r: 0.85, g: 0.4, b: 0.95, a: 1}
+    levels:
+    - label: SEMI-AUTO
+      price: 10000
+      ingredients: []
+      stats:
+      - key: automation
+        value: 1
+    - label: AUTO
+      price: 40000
+      ingredients: []
+      stats:
+      - key: automation
+        value: 2
+    - label: DYNAMIC-AUTO
+      price: 400000
+      ingredients: []
+      stats:
+      - key: automation
+        value: 3
+  - id: filtertune
+    name: FILTER TUNE-UP
+    description: A better cartridge for every filter. Filtered streams pay more.
+    effect: 
+    active: 0
+    passiveLabel: FILTERS
+    hasCharges: 0
+    icon: item_filter
+    chamber: -1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 1
+    refillPrice: 0
+    signText: FILTER+
+    signColor: {r: 0.3, g: 0.85, b: 0.95, a: 1}
+    levels:
+    - label: PLEATED CARTRIDGE
+      price: 500
+      ingredients:
+      - any: 1
+        piece: 0
+        count: 2
+      stats:
+      - key: pay bonus
+        value: 0.25
+  - id: outlettune
+    name: OUTLET TUNE-UP
+    description: 'A bulk-rate contract with the disposal service: outlets pay more for clean liquid and charge less for grime.'
+    effect: 
+    active: 0
+    passiveLabel: OUTLETS
+    hasCharges: 0
+    icon: item_outlet
+    chamber: -1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 1
+    refillPrice: 0
+    signText: OUTLET+
+    signColor: {r: 0.7, g: 0.35, b: 1, a: 1}
+    levels:
+    - label: BULK RATE
+      price: 800
+      ingredients:
+      - any: 1
+        piece: 0
+        count: 2
+      stats:
+      - key: rate bonus
+        value: 0.25
+  - id: mergetune
+    name: MERGE TUNE-UP
+    description: 'AUTO-MIX: when a second liquid reaches a merge, everything that already came out of it changes to the mix at once, instead of the mix following on behind.'
+    effect: 
+    active: 0
+    passiveLabel: MERGES
+    hasCharges: 0
+    icon: item_merge
+    chamber: -1
+    everyChamberFrom: 0
+    consumable: 0
+    requires: 
+    workbench: 1
+    refillPrice: 0
+    signText: MERGE+
+    signColor: {r: 1, g: 0.55, b: 0.1, a: 1}
+    levels:
+    - label: AUTO-MIX
+      price: 400
+      ingredients:
+      - any: 1
+        piece: 0
+        count: 2
+      stats:
+      - key: auto mix
+        value: 1

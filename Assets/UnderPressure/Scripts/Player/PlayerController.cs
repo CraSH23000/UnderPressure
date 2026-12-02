@@ -10,7 +10,7 @@ namespace UnderPressure
     public class PlayerController : MonoBehaviour
     {
         enum Mode { Walk, Vault, ClimbUp, Crawl, ClimbDown }
-        enum Act { None, TakeFromBelt, PickLoose, Steal, Place, Unscrew, Swap, Drop, PutOnBelt, Valve, Lever, Blocked, Closet, Vending }
+        enum Act { None, TakeFromBelt, PickLoose, Steal, Place, Unscrew, Swap, Drop, PutOnBelt, Valve, Lever, Blocked, Closet, Vending, Bench, AmaZing }
 
         public PipePiece Held { get; private set; }
 
@@ -108,7 +108,6 @@ namespace UnderPressure
 
         Transform ring, ringInner;
         PlayerBackpack pack;
-        float refillT;
 
         /// <summary>Spare pieces in this critter's backpack.</summary>
         public int PackCount => pack != null ? pack.Count : 0;
@@ -119,19 +118,24 @@ namespace UnderPressure
             if (item != null && item.id == Items.Backpack && pack != null) { pack.Rebuild(); rig.Squash(0.3f); }
         }
 
-        /// <summary>The backpack's button: stow the piece in your hands, or (hands empty) take the top one out.</summary>
+        /// <summary>The backpack's button, the only way pieces go in or come out: stow the piece in your hands; with the
+        /// pack full, swap it for the top one (the last one put in); with empty hands, take the top one out.</summary>
         void PackButton()
         {
             if (pack == null) return;
             if (Held != null)
             {
+                CancelHold();
                 if (!pack.HasRoom)
                 {
-                    Nope();
-                    Popup.Spawn(Pos + Vector3.up * (rig.Height + 0.3f), $"PACK FULL  {pack.Count}/{Backpacks.Capacity}", Color.white, 28, 0.8f);
+                    if (pack.Empty) { Nope(); return; } // (a pack with no room at all)
+                    var top = pack.Pop();
+                    pack.Stash(Held);
+                    Held = null;
+                    TakeOut(top);
+                    Popup.Spawn(Pos + Vector3.up * (rig.Height + 0.3f), "SWAP", Color.white, 26, 0.6f);
                     return;
                 }
-                CancelHold();
                 pack.Stash(Held);
                 Held = null;
                 rig.Squash(0.2f);
@@ -146,17 +150,13 @@ namespace UnderPressure
             TakeFromPack();
         }
 
-        /// <summary>A piece handed to you (a filter from a vending machine): whatever you're holding goes in your
-        /// backpack if there's room, otherwise it's dropped.</summary>
+        /// <summary>A piece handed to you (a filter from a vending machine): whatever you're holding is dropped (the
+        /// backpack only takes pieces when you press its button).</summary>
         public void ReceivePiece(PipePiece p)
         {
             if (p == null) return;
             CancelHold();
-            if (Held != null)
-            {
-                if (pack != null && pack.HasRoom) { pack.Stash(Held); Held = null; }
-                else DropHeld();
-            }
+            if (Held != null) DropHeld();
             PickUp(p);
         }
 
@@ -164,7 +164,12 @@ namespace UnderPressure
         void TakeFromPack()
         {
             if (Held != null || pack == null) return;
-            var p = pack.Pop();
+            TakeOut(pack.Pop());
+        }
+
+        /// <summary>A piece out of the backpack, into your hands.</summary>
+        void TakeOut(PipePiece p)
+        {
             if (p == null) return;
             p.SetState(PieceState.Held);
             p.Spring.SetBase(0.58f);
@@ -255,8 +260,9 @@ namespace UnderPressure
         {
             float dt = Time.deltaTime;
             if (lure != null) lure.gameObject.SetActive(shown && !vaporized && !arriving && closet == null && !(Game.Manager != null && Game.Manager.Paused));
-            if (dt <= 0f || vaporized) { if (invOpen) CloseInventory(); return; } // hit-stop / gone
+            if (dt <= 0f || vaporized) { if (invOpen) CloseInventory(); if (shopOpen) CloseShop(); return; } // hit-stop / gone
             if (invOpen && (arriving || falling || closet != null)) CloseInventory();
+            if (shopOpen && (arriving || falling || closet != null)) CloseShop();
             UpdateBuff(dt);
             if (arriving) { ArrivalUpdate(dt); return; }
             if (falling) { FallUpdate(dt); return; }
@@ -275,10 +281,11 @@ namespace UnderPressure
                 if (holdPiece != null || valveActive) wish = Vector3.zero; // committed while unscrewing / on the valve
 
                 // inventory: toggled with its own button; while it's open the critter stands still and the controls drive the list
-                menuFrame = invOpen;
-                if (!invOpen && input.Inventory.WasPressedThisFrame() && mode == Mode.Walk && holdPiece == null && !valveActive) OpenInventory();
+                menuFrame = invOpen || shopOpen;
+                if (shopOpen) { ShopUpdate(); wish = Vector3.zero; menuFrame = true; }
+                else if (!invOpen && input.Inventory.WasPressedThisFrame() && mode == Mode.Walk && holdPiece == null && !valveActive) OpenInventory();
                 if (invOpen) { InventoryUpdate(); wish = Vector3.zero; menuFrame = true; }
-                else for (int i = 0; i < Items.Slots; i++)
+                else if (!shopOpen) for (int i = 0; i < Items.Slots; i++)
                         if (input.ItemButtons[i].WasPressedThisFrame()) UseItemButton(i);
 
                 sprinting = false; // hold-to-sprint is disconnected; the same button dashes
@@ -334,10 +341,16 @@ namespace UnderPressure
                 Game.Hud.ShowValvePrompt(actVending.PromptAnchor, UseLabel, Color, actVending.PromptText());
             if (act == Act.Closet && actCloset != null && Game.Hud != null)
                 Game.Hud.ShowValvePrompt(actCloset.PromptAnchor, UseLabel, Color, actCloset.Occupant != null ? "OCCUPIED" : actCloset.Title);
+            if (act == Act.Bench && Workbench.Instance != null && Game.Hud != null)
+                Game.Hud.ShowValvePrompt(Workbench.Instance.PromptAnchor(benchZone), UseLabel, Color, BenchPrompt());
+            if (act == Act.AmaZing && AmaZingTerminal.Instance != null && Game.Hud != null)
+                Game.Hud.ShowValvePrompt(AmaZingTerminal.Instance.PromptAnchor, UseLabel, Color, "AMA ZING!");
 
             Vector3 look = act == Act.None ? Pos + facing * 3f :
                 act == Act.Closet && actCloset != null ? actCloset.Inside + Vector3.up :
                 act == Act.Lever && Game.Lever != null ? Game.Lever.transform.position + Vector3.up :
+                act == Act.Bench && Workbench.Instance != null ? Workbench.Instance.PromptAnchor(benchZone) - Vector3.up * 0.7f :
+                act == Act.AmaZing && AmaZingTerminal.Instance != null ? AmaZingTerminal.Instance.PromptAnchor - Vector3.up * 0.8f :
                 (actPiece != null ? actPiece.transform.position : board.CellCenter(actCell));
             rig.LookAt(look);
             Vector3 flat = vel; flat.y = 0f;
@@ -691,7 +704,7 @@ namespace UnderPressure
             Vector3 c = board.CellCenter(here), dv = DirUtil.ToVector3(d);
             if (Vector3.Dot(Pos - c, dv) < S * 0.3f) return; // only at the edge, heading off that side
             var next = board.Get(here + DirUtil.Offset(d));
-            if (next == null || next.State != PieceState.Placed || next.Type == PipeType.Cross) return;
+            if (next == null || next.State != PieceState.Placed || next.WalkOver) return;
             if (!cross.HasOpening(d) || !next.HasOpening(DirUtil.Opposite(d))) return; // must be joined to it
             mode = Mode.Crawl;
             gameObject.layer = Layers.PlayerClimbing;
@@ -832,7 +845,7 @@ namespace UnderPressure
                 var hp = hit.collider.GetComponentInParent<PipePiece>();
                 if (hp != null && hp.State == PieceState.Placed) { p = hp; front = hp.Cell; }
             }
-            if (p == null || p.State != PieceState.Placed || p.Type == PipeType.Cross) return false; // crosses: just walk over
+            if (p == null || p.State != PieceState.Placed || p.WalkOver) return false; // crosses and drains: just walk over
 
             Vector3 c = board.CellCenter(front);
             Vector3 lateral = Pos - c;
@@ -842,7 +855,7 @@ namespace UnderPressure
 
             Vector2Int beyond = front + DirUtil.Offset(d);
             Vector3 landing = c + dv * (S * 0.5f + 0.42f) + lateral;
-            bool landingOk = board.InBounds(beyond) ? board.IsFree(beyond) : InWalkArea(landing);
+            bool landingOk = board.InBounds(beyond) ? board.IsFree(beyond) || (board.Get(beyond) != null && board.Get(beyond).WalkOver && board.Get(beyond).Type != PipeType.Cross) : InWalkArea(landing); // (you can land on a drain)
 
             if (landingOk)
             {
@@ -870,7 +883,7 @@ namespace UnderPressure
             Vector3 w = wish.normalized;
             if (!Physics.Raycast(Pos + Vector3.up * 0.3f, w, out var hit, cc.radius + 0.15f, 1 << Layers.PlacedPipes, QueryTriggerInteraction.Ignore)) return;
             var hp = hit.collider.GetComponentInParent<PipePiece>();
-            if (hp == null || hp.State != PieceState.Placed || hp.Type == PipeType.Cross) return;
+            if (hp == null || hp.State != PieceState.Placed || hp.WalkOver) return;
             Vector3 was = facing;
             facing = w;
             if (TryClimbOrVault()) autoClimbCooldown = 0.25f;
@@ -914,7 +927,6 @@ namespace UnderPressure
         {
             if (mode != Mode.Walk && mode != Mode.Crawl) { act = Act.None; UpdateHighlight(null); preview.Hide(); return; }
             // just put a piece down: the next one comes out of the backpack
-            if (refillT > 0f) { refillT -= Time.deltaTime; if (refillT <= 0f && Held == null && holdPiece == null) TakeFromPack(); }
 
             // the ghost works on whatever it's floating over (the tile under the cursor, once it gets there)
             Vector3 hand = IsGhost ? GhostAim : Pos + facing * 0.8f;
@@ -927,7 +939,9 @@ namespace UnderPressure
             if (holdPiece != null) { act = holdAct; actPiece = holdPiece; actCell = holdPiece.Cell; }
             else if (valveActive) { act = onLever ? Act.Lever : Act.Valve; actCell = board.Spout.Cell; }
             else if (NearestCloset() != null) act = Act.Closet;   // ghosts get a cut-down locker (just the colors)
-            else if (!IsGhost && NearestVending() != null) act = Act.Vending;
+            else if (NearestVending() != null) act = Act.Vending; // ghosts only get the piece machines (the filter), not items
+            else if (!IsGhost && NearAmaZing()) act = Act.AmaZing;  // (the ghost doesn't shop for the bench)
+            else if (BenchZoneAt(hand) != Workbench.Zone.None) { act = Act.Bench; benchZone = BenchZoneAt(hand); }
             else if (Game.Lever != null && FlatDist(Game.Lever.transform.position, hand) < 1.0f) act = Act.Lever;
             else if (Held == null)
             {
@@ -968,15 +982,6 @@ namespace UnderPressure
                 }
                 else if (belt.IsOverBelt(hand)) act = Act.PutOnBelt;
                 else act = IsGhost ? Act.None : Act.Drop; // ghost: clicking open floor means "go there" (right click drops)
-                // backpack with room: grabbing another piece stows the one in your hands
-                if ((act == Act.PutOnBelt || act == Act.Drop) && pack != null && pack.HasRoom)
-                {
-                    float best = float.MaxValue;
-                    var bp = belt.FindNearest(hand, cfg.pickupRadius);
-                    if (bp != null) { best = FlatDist(bp.transform.position, hand); act = Act.TakeFromBelt; actPiece = bp; }
-                    var lp = NearestLoose(hand, cfg.pickupRadius * 0.85f);
-                    if (lp != null && FlatDist(lp.transform.position, hand) < best) { act = Act.PickLoose; actPiece = lp; }
-                }
             }
 
             // visuals
@@ -995,6 +1000,8 @@ namespace UnderPressure
                 case Act.Lever:
                 case Act.Closet:
                 case Act.Vending:
+                case Act.Bench:
+                case Act.AmaZing:
                     preview.Hide();
                     break;
                 case Act.Valve:
@@ -1034,9 +1041,9 @@ namespace UnderPressure
             foreach (var o in piece.WorldOpenings())
             {
                 var n = cell + DirUtil.Offset(o);
-                if (board.IsSpout(n) && board.Spout.Out == DirUtil.Opposite(o)) return true;
+                if (board.IsSpout(n) && board.Spout.Out == DirUtil.Opposite(o)) { if (piece.Accepts(o)) return true; continue; }
                 var np = board.Get(n);
-                if (np != null && np.Connected && np.HasOpening(DirUtil.Opposite(o))) return true;
+                if (np != null && np.Connected && np.Feeds(DirUtil.Opposite(o)) && piece.Accepts(o)) return true;
             }
             return false;
         }
@@ -1090,6 +1097,7 @@ namespace UnderPressure
                 return;
             }
 
+            BenchWork(dt);
             bool use = input.Use.WasPressedThisFrame();
             if (IsGhost) use = GhostUse(use);
             if (!use) return;
@@ -1097,16 +1105,14 @@ namespace UnderPressure
             switch (act)
             {
                 case Act.None:
-                    // empty hands, nothing in reach: take a spare out of the backpack
-                    if (Held == null) TakeFromPack();
                     break;
                 case Act.TakeFromBelt:
-                    if (Held != null) { pack.Stash(Held); Held = null; }
+                    if (Held != null) DropHeld(); // (can't happen: grabbing needs empty hands)
                     belt.Take(actPiece);
                     PickUp(actPiece);
                     break;
                 case Act.PickLoose:
-                    if (Held != null) { pack.Stash(Held); Held = null; }
+                    if (Held != null) DropHeld(); // (can't happen: grabbing needs empty hands)
                     actPiece.SnapRotationToYaw();
                     PickUp(actPiece);
                     break;
@@ -1160,6 +1166,12 @@ namespace UnderPressure
                 case Act.Vending:
                     actVending.TryBuy(this);
                     break;
+                case Act.Bench:
+                    BenchUse();
+                    break;
+                case Act.AmaZing:
+                    OpenShop();
+                    break;
             }
         }
 
@@ -1205,6 +1217,12 @@ namespace UnderPressure
                 else Nope();
                 return;
             }
+            if (Held == null && act == Act.Bench && benchZone == Workbench.Zone.Middle && Workbench.Instance != null)
+            {
+                Workbench.Instance.Cycle(d);
+                rig.WorkPulse();
+                return;
+            }
             if (Held == null) return;
             // ghost: turning the piece while it's on its way to place it calls the placing off (it was clicked
             // with the old rotation): turn it, then click again
@@ -1230,7 +1248,6 @@ namespace UnderPressure
             var p = Held;
             Held = null;
             PlacePiece(p, cell);
-            if (pack != null && !pack.Empty) refillT = 0.18f; // the next spare pops out of the backpack
         }
 
         void PlacePiece(PipePiece p, Vector2Int cell)
@@ -1277,7 +1294,7 @@ namespace UnderPressure
                         var nc = p.Cell + DirUtil.Offset(o);
                         var np = board.Get(nc);
                         bool joined = (board.IsSpout(nc) && board.Spout.Out == DirUtil.Opposite(o)) ||
-                                      (np != null && np.Connected && np.HasOpening(DirUtil.Opposite(o)));
+                                      (np != null && np.Connected && PipePiece.Joins(p, o, np));
                         if (joined) Fx.Sparks(p.JointPosition(o), 14, 5.5f);
                     }
                     p.Spring.Squash(0.35f);
@@ -1502,6 +1519,204 @@ namespace UnderPressure
 
         InventoryPanel invPanel;
         InventoryPanel.View invView;
+
+        // ================================================================== the workbench and Ama Zing!
+
+        Workbench.Zone benchZone;
+        bool benchLatched;          // the ghost: one click keeps it working until it clicks again or leaves
+        bool benchRing;             // our progress ring is showing the bench's build
+        float benchFx;
+
+        bool NearAmaZing()
+        {
+            var t = AmaZingTerminal.Instance;
+            if (t == null || mode != Mode.Walk || Airborne || holdPiece != null || valveActive) return false;
+            return FlatDist(t.Front, Pos) < 1.0f;
+        }
+
+        Workbench.Zone BenchZoneAt(Vector3 hand)
+        {
+            var b = Workbench.Instance;
+            if (b == null || mode != Mode.Walk || Airborne || holdPiece != null || valveActive) return Workbench.Zone.None;
+            return b.ZoneAt(hand);
+        }
+
+        string BenchPrompt()
+        {
+            var b = Workbench.Instance;
+            switch (benchZone)
+            {
+                case Workbench.Zone.Input:
+                    if (Held != null) return b.InputFull ? "TOTE FULL" : $"PUT IN  {b.InputCount}/{Bench.InputSlots}";
+                    return b.InputCount > 0 ? "TAKE BACK" : "IN TOTE";
+                case Workbench.Zone.Output:
+                    return b.OutputCount > 0 ? (Held != null ? "HANDS FULL" : "TAKE") : "OUT TOTE";
+                default:
+                    var j = b.Current;
+                    if (Held != null) return "INTO THE IN TOTE";
+                    if (j == null) return "NOTHING TO MAKE";
+                    if (Bench.Automation >= 1) return b.Running ? "STOP" : "START";
+                    return IsGhost ? "BUILD" : "HOLD: BUILD";
+            }
+        }
+
+        void BenchUse()
+        {
+            var b = Workbench.Instance;
+            if (b == null) return;
+            switch (benchZone)
+            {
+                case Workbench.Zone.Input:
+                    if (Held != null)
+                    {
+                        if (b.InputFull) { Nope(); Popup.Spawn(b.PromptAnchor(benchZone), "INPUT FULL", Color.white, 30, 0.8f); return; }
+                        CancelHold();
+                        var p = Held;
+                        Held = null;
+                        b.AddInput(p);
+                        rig.Squash(0.15f);
+                    }
+                    else
+                    {
+                        var p = b.TakeInput();
+                        if (p != null) PickUp(p); else Nope();
+                    }
+                    break;
+                case Workbench.Zone.Output:
+                    if (Held != null) { Nope(); return; }
+                    var made = b.TakeOutput();
+                    if (made != null) PickUp(made); else Nope();
+                    break;
+                default:
+                    if (Held != null) { Nope(); return; }
+                    if (Bench.Automation >= 1) b.ToggleRunning();
+                    else if (IsGhost) benchLatched = !benchLatched;
+                    break;
+            }
+        }
+
+        /// <summary>Working the bench: hold Use at its middle (the ghost: one click), with a progress ring.</summary>
+        void BenchWork(float dt)
+        {
+            var b = Workbench.Instance;
+            bool at = b != null && act == Act.Bench && benchZone == Workbench.Zone.Middle && Held == null;
+            if (!at || (IsGhost && input.Jump.WasPressedThisFrame())) benchLatched = false;
+            bool working = at && !b.Running && (IsGhost ? benchLatched : input.Use.IsPressed());
+            if (working && !b.Work(dt))
+            {
+                if (input.Use.WasPressedThisFrame()) Nope();
+                benchLatched = false;
+                working = false;
+            }
+            if (!working)
+            {
+                if (benchRing) { benchRing = false; Game.Hud?.HideProgress(Index); } // stopped (or finished): the ring goes
+                return;
+            }
+            benchFx -= dt;
+            if (benchFx <= 0f) { benchFx = 0.2f; rig.WorkPulse(); }
+            benchRing = true;
+            Game.Hud?.ShowProgress(Index, Pos + Vector3.up * (1.9f + height), b.Progress);
+        }
+
+        bool shopOpen, shopDetails;
+        int shopSel, shopLastNy, shopOpenedFrame;
+        float shopRepeat;
+        InventoryPanel shopPanel;
+        InventoryPanel.View shopView;
+
+        void OpenShop()
+        {
+            if (AmaZingTerminal.Instance == null) return;
+            shopOpen = true;
+            shopDetails = false;
+            shopOpenedFrame = Time.frameCount;
+            shopLastNy = 0;
+            CancelHold();
+            if (shopPanel == null) shopPanel = InventoryPanel.Create(AmaZingTerminal.Brand);
+            Sfx.Play(Sfx.I != null ? Sfx.I.tick : null, 0.6f, 1.5f);
+            rig.Squash(0.15f);
+        }
+
+        void CloseShop()
+        {
+            shopOpen = false;
+            if (shopPanel != null) shopPanel.Hide();
+            Sfx.Play(Sfx.I != null ? Sfx.I.tick : null, 0.4f, 1.1f);
+        }
+
+        /// <summary>The Ama Zing! order screen: up/down picks, Use shows the details, Use again orders, Jump backs out.</summary>
+        void ShopUpdate()
+        {
+            var term = AmaZingTerminal.Instance;
+            if (term == null || FlatDist(term.Front, Pos) > 2.5f) { CloseShop(); return; }
+            var offers = term.Offers();
+            shopSel = Mathf.Clamp(shopSel, 0, Mathf.Max(0, offers.Count - 1));
+            Vector2 mv = input.MoveValue;
+            int ny = mv.y > 0.55f ? 1 : mv.y < -0.55f ? -1 : 0;
+            shopRepeat -= Time.deltaTime;
+            if (!shopDetails && ny != 0 && (ny != shopLastNy || shopRepeat <= 0f) && offers.Count > 1)
+            {
+                shopRepeat = ny != shopLastNy ? 0.35f : 0.15f;
+                int was = shopSel;
+                shopSel = Mathf.Clamp(shopSel - ny, 0, offers.Count - 1);
+                if (shopSel != was) Sfx.Play(Sfx.I != null ? Sfx.I.tick : null, 0.5f, 1.3f);
+            }
+            shopLastNy = ny;
+            var sel = offers.Count > 0 ? offers[shopSel] : null;
+
+            if (Time.frameCount != shopOpenedFrame && input.Use.WasPressedThisFrame() && sel != null)
+            {
+                if (!shopDetails) shopDetails = true;
+                else if (sel.available && term.Order(sel, Pos + Vector3.up * (rig.Height + 0.4f))) { shopDetails = false; rig.Squash(0.2f); Cheer(); }
+                else Nope();
+            }
+            if (input.Jump.WasPressedThisFrame() || (input.Inventory.WasPressedThisFrame() && Time.frameCount != shopOpenedFrame))
+            {
+                if (shopDetails && input.Jump.WasPressedThisFrame()) shopDetails = false;
+                else { CloseShop(); return; }
+            }
+
+            var v = shopView ?? (shopView = new InventoryPanel.View());
+            v.title = "ama zing!   ORDER PARTS";
+            v.pad = input.Scheme == ControlScheme.Gamepad;
+            v.closeKey = JumpLabel;
+            v.detailsKey = UseLabel;
+            v.hideSlots = true;
+            v.hideBack = true; // (Jump backs out, and the corner already says so; Use orders)
+            v.widthScale = 1.35f; // longer names than the inventory's
+            v.assignHint = false;
+            // the list: a heading before each section, then its offers; five lines at a time, scrolled to keep the
+            // highlighted offer in view (the cursor skips the headings)
+            var lines = new System.Collections.Generic.List<InventoryPanel.Row>();
+            int selLine = 0;
+            string section = null;
+            for (int i = 0; i < offers.Count; i++)
+            {
+                var o = offers[i];
+                if (o.section != section) { section = o.section; lines.Add(new InventoryPanel.Row { name = section, header = true }); }
+                if (i == shopSel) selLine = lines.Count;
+                lines.Add(new InventoryPanel.Row { name = o.available ? o.name : $"<color=#FFFFFF88>{o.name}</color>", right = o.right, icon = o.icon, selected = i == shopSel });
+            }
+            const int window = 5;
+            int start = Mathf.Clamp(selLine - 2, 0, Mathf.Max(0, lines.Count - window));
+            if (start > 0 && start == selLine && lines[start - 1].header) start--; // keep its heading in view
+            int n = Mathf.Min(window, lines.Count - start);
+            if (v.rows.Length != n) v.rows = new InventoryPanel.Row[n];
+            for (int i = 0; i < n; i++) v.rows[i] = lines[start + i];
+            v.detailName = null;
+            if (shopDetails && sel != null)
+            {
+                v.detailName = sel.name;
+                v.detailIcon = sel.icon;
+                v.detailBody = sel.body;
+                v.detailUseText = sel.available ? $"Order for ${sel.price:N0} with" : null;
+                v.detailUseKey = sel.available ? UseLabel : null;
+                v.detailNote = sel.available ? $"LAB FUNDING ${Game.Bootstrap.Bank:N0}" : sel.note;
+            }
+            shopPanel.Show(Pos + Vector3.up * (rig.Height + 0.25f), v);
+        }
+
         bool invOpen, invDetails;
         int invSel, invOpenedFrame, invLastNy, dashChargesLeft;
         float invRepeat, buffT, buffFxT;
@@ -1531,8 +1746,8 @@ namespace UnderPressure
         string SetSipEffects(string mix)
         {
             sipLethal = false;
-            float sp = cfg.waterBottleSpeedMultiplier;
-            int dashes = Mathf.Max(1, cfg.waterBottleDashes);
+            float sp = Items.Stat(Items.WaterBottle, ItemStats.Speed, 1f);
+            int dashes = Mathf.Max(1, Mathf.RoundToInt(Items.Stat(Items.WaterBottle, ItemStats.Dashes, 1f)));
             buffSpeed = sp; buffDashes = dashes; buffDashDist = 1f; buffHiccups = false;
             buffColor = new Color(0.5f, 0.85f, 1f);
             string m = (mix ?? "").ToUpperInvariant();
@@ -1574,11 +1789,13 @@ namespace UnderPressure
         {
             actVending = null;
             if (mode != Mode.Walk || Airborne || holdPiece != null || valveActive) return null;
-            float best = 1.0f;
+            float best = IsGhost ? 1.1f : 1.0f;
+            Vector3 from = IsGhost ? GhostAim : Pos; // the ghost: where it's pointing (a click sends it over)
             foreach (var v in VendingMachine.All)
             {
                 if (v == null) continue;
-                float d = FlatDist(v.Front, Pos);
+                if (IsGhost && (v.OutOfOrder || v.Item == null || !v.Item.consumable)) continue; // no items for the dead: just pieces
+                float d = FlatDist(v.Front, from);
                 if (d < best) { best = d; actVending = v; }
             }
             return actVending;
@@ -1668,7 +1885,7 @@ namespace UnderPressure
                 if (!string.IsNullOrEmpty(sel.effect)) v.detailBody += $"\n<color=#FD6>{sel.effect}</color>";
                 if (sel.hasCharges) v.detailBody += $" <color=#9EF>{Items.Charges(Index, sel.id)}/{Items.MaxCharges(sel.id)} left</color>";
                 if (sel.id == Items.Backpack)
-                    v.detailBody += $"\n<color=#9EF>{PackCount}/{Backpacks.Capacity} carried</color>  <color=#FD6>LV {Items.Level(sel.id)}: {Backpacks.StageName(Items.Level(sel.id))}</color>";
+                    v.detailBody += $"\n<color=#9EF>{PackCount}/{Backpacks.Capacity} carried</color>  <color=#FD6>LV {Items.Level(sel.id)}: {Items.LevelLabel(sel.id, Items.Level(sel.id))}</color>";
                 v.detailUseKey = sel.active && b >= 0 ? input.ItemLabel(b) : null;
                 v.detailNote = !sel.active ? sel.passiveLabel : b < 0 ? "Not on a button yet" : null;
                 if (sel.id == Items.WaterBottle && Items.BottleMix(Index).Length > 0) v.detailNote = $"Contaminated: {Items.BottleMix(Index)}";
@@ -1705,7 +1922,7 @@ namespace UnderPressure
                 return;
             }
             Items.SetCharges(Index, d.id, c - 1);
-            buffT = cfg.waterBottleBuffSeconds;
+            buffT = Items.Stat(Items.WaterBottle, ItemStats.BuffSeconds, 30f);
             string side = SetSipEffects(Items.BottleMix(Index));
             dashChargesLeft = MaxDashes;
             if (side != null) Juice.Delay(0.9f, () => { if (this != null) Popup.Spawn(Pos + Vector3.up * (rig.Height + 0.6f), side, sipLethal ? Mats.Danger : buffColor, 34, 1.4f); });

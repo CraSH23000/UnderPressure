@@ -323,7 +323,7 @@ namespace UnderPressure
             foreach (var t in cfg.spawnBag) if (t == PipeType.Cross) crosses++;
             float r = crosses / (float)cfg.spawnBag.Length;
             if (r <= 0f || r >= 1f) return 0f;
-            return Mathf.Clamp01(Mathf.Max(0f, cfg.crossingSignBoost) * r / (1f - r));
+            return Mathf.Clamp01(Mathf.Max(0f, Items.Stat(Items.CrossingSign, ItemStats.CrossBoost)) * r / (1f - r));
         }
 
         // ------------------------------------------------------------------ update

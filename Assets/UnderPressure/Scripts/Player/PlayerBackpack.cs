@@ -6,18 +6,13 @@ namespace UnderPressure
     /// <summary>Names and looks of the backpack's upgrade levels (bought at the base, for the whole team).</summary>
     public static class Backpacks
     {
-        static readonly string[] Stages =
-        {
-            "BACKPACK", "FANNY PACK ATTACHMENT", "HOVER RIG", "TALLER BEAM", "TWIN EMITTERS",
-            "SAFETY TRIM", "STABILIZER FINS", "OVERCLOCKED BEAM", "EXPERIMENTAL FIELD", "HALO TOWER",
-        };
-
-        public static string StageName(int level) => level <= 0 ? "" : level <= Stages.Length ? Stages[level - 1] : $"HALO TOWER +{level - Stages.Length}";
+        /// <summary>A level's name, from the item table (BACKPACK, FANNY PACK ATTACHMENT, HOVER RIG...).</summary>
+        public static string StageName(int level) => level <= 0 ? "" : Items.LevelLabel(Items.Backpack, level);
 
         public static int Level => Items.Level(Items.Backpack);
 
         /// <summary>Spare pieces the backpack holds at the team's current level.</summary>
-        public static int Capacity => Level * Mathf.Max(1, Game.Config != null ? Game.Config.backpackPiecesPerLevel : 1);
+        public static int Capacity => Mathf.Max(0, Mathf.RoundToInt(Items.Stat(Items.Backpack, ItemStats.Pieces)));
     }
 
     /// <summary>

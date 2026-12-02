@@ -23,6 +23,10 @@ MonoBehaviour:
   goalDistance: 8
   countdownSeconds: 32
   secondsPerPiece: 4
+  filterSecondsPerPiece: 8
+  drainSecondsPerPiece: 1.5
+  mergeSecondsPerPiece: 2
+  outletSecondsPerPiece: 2
   spoutFillSeconds: 8
   flowSpeedSteps:
   - 0.25
@@ -82,29 +86,12 @@ MonoBehaviour:
   unscrewSeconds: 1.4
   stealCooldown: 0.75
   enableVendingMachine: 1
-  waterBottlePrice: 400
-  waterBottleCharges: 10
-  waterBottleBuffSeconds: 45
-  waterBottleSpeedMultiplier: 1.2
-  waterBottleDashes: 2
-  backpackPrice: 500
-  backpackPriceGrowth: 5
-  backpackMaxLevel: 10
-  backpackPiecesPerLevel: 1
-  countAntPrice: 1500
-  countAntBonus: 0.1
-  pirateFootPrice: 2000
-  pirateFootLuck: 0.5
   bonusPipeChance: 0.05
-  funnelPrice: 2500
-  crossingSignPrice: 3000
-  crossingSignBoost: 0.25
-  filterPrice: 400
-  serumPrice: 1800
-  serumCharges: 4
-  serumRefillPrice: 500
-  spoonPrice: 2500
-  filterFromChamber: 4
+  outletCleanPay: 1
+  outletDirtyCost: 0.5
+  outletStepGrowth: 2
+  slimeAngerSeconds: 3
+  slimeCrawlPipesPerSecond: 1
   filterGradeBonus: 0.5
   filterDistanceBonus: 0.25
   inventoryWidth: 600

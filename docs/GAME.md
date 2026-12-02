@@ -48,7 +48,8 @@ An assist-style player for anyone who'd rather not (or can't) use a gamepad or k
 - **Clicks are orders:** click a belt piece, a floor piece, a tile, the valve or the lever, and if the ghost isn't there yet it goes and does it on arrival (a small tick confirms; the lure's ring widens while it's on an errand). The preview shows on the target the whole way. If the target changed by the time it arrives (the piece was taken, the tile filled) you get a nope. A new click replaces the order; right click calls it off, and so does rotating the piece while it's on its way to place it (it was ordered with the old rotation). Orders expire after 4 s.
 - **Controls:** **left click** is Use (grab, place, steal, unscrew/swap, the valve or lever); **scroll** rotates (up = clockwise, also the valve and lever); **right click** calls off an errand, cancels an unscrew, drops what it's carrying, or lets go of the valve. Unscrewing and swapping don't need the button held: one click starts it.
 - **Its locker:** click near its locker and it floats in. It only gets two rows: PLAYER (the lure, floor ring and HUD color) and COLOR (the wisp's body color, with the spray show). Scroll changes the value, click steps to the next row, right click is done. Body color is saved per slot, so it carries over if that slot plays as a critter later.
-- **What it skips:** no items (no backpack, bottle or item buttons), no vending machines, no species, size or outfits, no jumping or dashing, no pit. It can't get sprayed or catch a leak (so no spray unlocks), and nobody can steal from it (your hand goes straight through). It can still steal from others.
+- **Vending machines:** only the piece machines (filter, drain, merge, outlet): point at one and click to buy, and the piece drops into its hands. Item machines ignore it.
+- **What it skips:** no items (no backpack, bottle or item buttons), no species, size or outfits, no jumping or dashing, no pit. It can't get sprayed or catch a leak (so no spray unlocks), and nobody can steal from it (your hand goes straight through). It can still steal from others.
 - **Teleporters:** it floats onto a pad like anyone. The lightning strike just pops it (it's already dead) instead of charring it.
 - `enableGhost` turns it off (Ghost section of GameConfig).
 
@@ -71,8 +72,15 @@ An assist-style player for anyone who'd rather not (or can't) use a gamepad or k
 - **Loose pieces** lie on the floor. You walk through them, but each one underfoot slows you down (`loosePieceSlowdown`) and gets shoved around.
 
 ### Pieces
-- **Straight, corner, cross** and the **filter** (see [Filters](#filters)). Tubes are one seamless swept mesh, so bends and bridges meet their flanges cleanly.
+- **Straight, corner, cross**, the **filter** (see [Filters](#filters)), and the **drain**, **merge** and **outlet** (below). Tubes are one seamless swept mesh, so bends and bridges meet their flanges cleanly.
 - **Crosses:** the lower channel dips into a trench in the plate, so the bridge only needs a gentle arch. Installed crosses are low enough to **walk straight over** in any direction, and they're ramps: walk up one and keep going onto any pipe it's joined to, which puts you on top of the run (crawl speed) with no jump.
+
+- **Drain:** a steel grate over a dark hole that sits flat on its tile (bought one at a time; see [Items](#items)). A pipe whose open end faces it, from any of the 4 sides, pours into it: the liquid arcs off the end and down the hole over `drainSecondsPerPiece` (1.5 s), DRAINED pops up with a gurgle, and that stream is **gone**, with no spill and no pay. Several streams can share one drain. It doesn't pass the connection on (nothing latches through it, and pipes don't clamp onto it), you walk straight over it (and can vault onto it), and the time-to-spill look-ahead treats a stream heading into a drain as safe. When the **last** stream goes down a drain the round ends cleanly (ALL DRAINED): a win if the goal was reached, otherwise DRAINED TOO SOON! and the earnings are forfeited.
+- **Merge:** three inlets and an outlet around a squat hub, with an orange arrow on top (and an orange band on the outlet arm) pointing out. Inlets are **capped** until a pipe is joined on that side (the cap pops off), so an unused inlet never leaks. Each arm takes `mergeSecondsPerPiece` (2 s), so liquid gets through in 4 s like a normal pipe. Liquid pushed in at the outlet **spills** there (it's one-way); nothing latches through the outlet backwards, and the placement preview isn't green for it. The first stream to reach the hub carries on out of the outlet; any stream that reaches it after that **mixes in** (MIXED! with the result) and is gone. From then on the merge puts out the mix, which starts **from the merge**: the old liquid already down the pipe keeps going, and a **mix boundary** follows it at flow speed, recoloring each pipe as it passes. It follows the liquid's way: through filters (purified or concentrated like any stream), into further merges (mixing again), down drains (gone), and it only changes a stream it catches up with: one pouring into an outlet (billed as the new liquid from then on, NOW: …) or one that's stopped. With the **AUTO-MIX** tune-up every stream that came out of the merge changes at once. Each inlet pays as a pipe when it fills.
+  - **The mix:** walk the liquid links between the two (purify or concentrate, either way). An odd number of liquids between them gives the one in the middle: TOXIC SLIME + DIRTY WATER = SLIME, TOXIC SLIME + FILTERED WATER = DIRTY WATER. An even number (or none) gives the dirtier of the two middle ones: TOXIC SLIME + WATER = SLIME. So a filter's two outlets merged give back what went in. Liquids with no link between them (??? and water) give the dirtier one ("dirtier" = higher `spillGrime`). The mix keeps the most filter passes of the two. Same liquid in, same liquid out. (Liquids that purify straight to FILTERED WATER, like IRRADIATED, sit next to it: IRRADIATED + WATER = FILTERED WATER.)
+- **Outlet (disposal service):** the spout in reverse: a small violet portal in a steel ring, with one inlet. A hologram over it reads DISPOSAL until liquid arrives, then what it owes you (green +$12) or you owe it (red -$3), plus the liquid and its rate. Liquid that reaches the portal (over `outletSecondsPerPiece`, 2 s) pours in for good: it never spills, and it's billed **per pipe it would have filled** (one per `secondsPerPiece` at the current flow speed, so a faster valve bills faster). The money goes into the round's earnings as it ticks (so it's paid on a win and forfeited on a loss, like everything else).
+  - **Prices: you pay for grime and get paid for cleaning.** Liquids with positive `spillGrime` cost, negative ones pay, 0 (WATER) is free. The first step from water pays `outletCleanPay` ($1, FILTERED WATER) or costs `outletDirtyCost` ($0.50, DIRTY WATER), and each further step in the links multiplies it by `outletStepGrowth` (2; each `+` is a step). The hologram shows whole dollars (DIRTY WATER shows -$1 after two pipes). With the current list: PURE +$2, DEIONIZED +$4, ULTRAPURE +$8, PROTOMATTER +$32; SLIME -$1, TOXIC SLIME -$2, IRRADIATED and VOID -$1, ??? -$8, ANTIMATTER -$16. The Count Ant raises what it pays.
+- **The angry slime:** when every stream still going ends in an outlet, nothing can ever spill, and the spout's slime won't have it. THE SLIME IS FURIOUS!: it pounds the glass for `slimeAngerSeconds` (3 s) while the hologram reads UNACCEPTABLE, then climbs out of its bulb into the pipes. It crawls the **shortest wet route** to an outlet at `slimeCrawlPipesPerSecond` (1 pipe/s): a bulge of goo with two glowing eyes, wobbling each pipe it squeezes through. The outlets keep billing the whole time, so a long way to the nearest outlet pays (or costs) more. At the outlet it rips the connection apart: SLIME TANTRUM!, a pipe burst that ends the round like any other (a win if the goal was reached; it counts toward `pipebursts`). Then it swims back the same way to its bulb and dances happily. Drains only (no outlet) don't upset it: the round just ends (ALL DRAINED).
 
 ### Moving around
 - **Your body matters:** placed pipes block walking, but only the tube and its flanges; the bare base plate around it is free, so you can cut across the inside of a corner.
@@ -82,13 +90,13 @@ An assist-style player for anyone who'd rather not (or can't) use a gamepad or k
 
 ### The flow
 - **Countdown:** `countdownSeconds` (32 s). The spout's wheel spins faster, it shakes and puffs steam, its red eye follows the nearest player and glows hotter, and its sight glass fills over `spoutFillSeconds` (8 s). Then the liquid bursts out.
-- **Fill speed:** each pipe channel takes `secondsPerPiece` (4 s) at 1×. A red pulsing warning appears at the exit when the next tile can't take the liquid.
+- **Fill speed:** each pipe channel takes `secondsPerPiece` (4 s) at 1×; each of a filter's channels takes `filterSecondsPerPiece` (8 s), so liquid spends 16 s getting through a filter (input arm, then the outlets). A red pulsing warning appears at the exit when the next tile can't take the liquid.
 - **Flow valve:** face the dispenser (a "[X] FLOW VALVE" prompt) and press Use to grab it. A guide shows your own buttons: rotate counter-clockwise for slower, clockwise for faster, through `flowSpeedSteps` (0.25×–16×, default step `flowSpeedDefault`). Use, jump or walking away lets go. Faster flow pays more per pipe (`moneyScalesWithFlowSpeed`). Opening the valve during the countdown also shortens it; slowing doesn't lengthen it. The valve is off once the round is over.
 - **Multiple streams:** the flow runs any number of liquid fronts, each with its own grade, color, blob and trail (filters make more; see below).
 - **Time to spill:** the flow looks ahead along every stream (connected, empty pipes before it would leak) and turns that into seconds at the current flow speed, so speeding up the valve brings the danger closer. The look-ahead walks every stream in lockstep, so two streams heading for each other only count half the shared run each.
 - **Tension (music):** from `musicRiserSeconds` (20 s) before the spill, the music's [tension riser](#tension-riser) creeps in and climbs, topping out at the spill; laying pipe drops it back.
 - **Panic:** under `panicSeconds` (8 s) to the spill, a LEAK WARNING! klaxon fires, a red warning blob sits over the most urgent stream, and the spout reads a blinking "LEAK IN n!" (seconds). Lay pipe ahead and it ends with a little "PHEW".
-- **The spill:** when a stream reaches an open end, it leaks: tape-stop on the music, slow-mo, a glossy 3D slime blob with satellite droplets that splats and keeps jiggling, and the round ends.
+- **The spill:** when a stream reaches an open end, it leaks: tape-stop on the music, slow-mo, a glossy 3D slime blob with satellite droplets that splats and keeps jiggling, and the round ends. Streams that reach open ends at the same moment (a filter's two outlets the same distance out) all spill, each with its own splash, puddle, spray and funnel catch.
 - **Pipe burst:** two streams that meet head-on in one channel (e.g. a filter's outlets routed into each other) burst the pipe where they meet. That tube is blown away and both torn ends peel back in strips like an exploding cigar (`TornEnd`), each in its stream's color, with inner walls so the tube isn't see-through. On a cross's lower channel the whole bridge is blown off. The puddle lands under the tear, PIPE BURST! shows, and the round ends like any leak. Counted in the team stat `pipebursts`.
 
 ### Money and loops
@@ -120,7 +128,7 @@ After the spill nothing stops working: you can still pick up, place, rotate, uns
 - **Current chain:** ULTRAPURE WATER+ ↔ DEIONIZED ↔ PURE ↔ FILTERED ↔ WATER ↔ DIRTY WATER ↔ SLIME ↔ TOXIC SLIME → TOXIC SLIME+…; IRRADIATED and VOID purify to FILTERED WATER and concentrate into their own `+` chains; ??? purifies to PROTOMATTER(+…) and concentrates to ANTIMATTER(+…), a closed world that never links back to water.
 
 ### Filters
-- **The piece:** a T-pipe with a glass canister, placed in any orientation (bought one at a time; see [Items](#items)). Liquid entering any arm fills to the canister and **splits out the other two**: two streams to keep fed, and if either leaks, the round ends.
+- **The piece:** a T-pipe with a glass canister, placed in any orientation (bought one at a time; see [Items](#items)). Liquid entering any arm fills to the canister and **splits out the other two**: two streams to keep fed, and if either leaks, the round ends. Filters are slow on purpose (`filterSecondsPerPiece`, 8 s per arm vs 4 s for a pipe; see [The flow](#the-flow)), which gives the team time to build for the extra stream. The time-to-spill look-ahead counts a filter's arms at their real fill time.
 - **Which way:** the first arm clockwise from where it came in gets the **purified** stream; the other gets the **concentrate**.
 - **Split feedback:** a SPLIT! popup at the canister, and a small label over each outlet naming what comes out in that liquid's color. Labels sit at the tile edge and grow away from the filter so a filter's two labels point apart. `filterLabelScale` sizes them; `filterLabelShowsMultiplier` (off) adds the pay multiplier after the name.
 - **Shatter:** feed a filter a second liquid (into an arm that already has one) and its canister **shatters**: a glass stump, flying shards, the cap pops off and clatters to the floor, FILTER SHATTERED!. It ends the round and counts toward `pipebursts`.
@@ -185,7 +193,7 @@ The game starts here (`startInBase`). It's "chamber 00": the same kind of room, 
 
 ## Rooms and machines
 
-Every room has the same layout: lockers on the far left of the back wall (behind a strip of floor past the top belt, `closetStripDepth`), machines on the right of it, and the [secret door](#the-teleporter-room) in the right wall. Each chamber has its own item's machine:
+Every room has the same layout: lockers on the far left of the back wall (behind a strip of floor past the top belt, `closetStripDepth`), machines on the right of it, the [workbench and Ama Zing!](#the-workbench-and-ama-zing) against the middle of the left wall, and the [secret door](#the-teleporter-room) in the right wall. Each chamber has its own item's machine:
 
 | Chamber | Machines |
 |---|---|
@@ -193,7 +201,7 @@ Every room has the same layout: lockers on the far left of the back wall (behind
 | 1 | Water bottle |
 | 2 | Funnel |
 | 3 | Crossing Sign |
-| `filterFromChamber` (4) onward | Filter Piece, plus that chamber's own item when it gets one |
+| 4 onward (each piece's `everyChamberFrom` in the item table) | Filter Piece, Outlet, Merge Piece and Drain, plus that chamber's own item when it gets one |
 | No item yet | One OUT OF ORDER machine |
 
 The liquid for each chamber comes from the [liquid list](#the-liquid-list). The Inspector's **Grime** and **Chamber Number** on the bootstrap are starting values.
@@ -203,29 +211,65 @@ The liquid for each chamber comes from the [liquid list](#the-liquid-list). The 
 ## Items
 
 ### Shop rules
-- **One shared bank** (LAB FUNDING, `up_bank`, a `long`). Items are bought once for the whole team; **consumables** (the filter piece) are bought one at a time by whoever presses the button. Bought items are saved between sessions, and items bought before a player joins still reach them.
-- **Item definitions** (`Items.All`): a home chamber (0 = base, n = chamber n, or "every chamber from n"), sign text and color, base price, `priceGrowth` and max level, and optionally `requires`, `consumable` or `everyChamberFrom`. Upgradeable items (the backpack) can be bought again at the same machine for `priceGrowth` × the last price. Items that need another item first say so on the machine. Each item has an `effect` line shown on its details page.
+- **One shared bank** (LAB FUNDING, `up_bank`, a `long`). Items are bought once for the whole team; **consumables** (the filter, drain, merge and outlet pieces) are bought one at a time by whoever presses the button. Bought items are saved between sessions, and items bought before a player joins still reach them.
+- **The item table** (`Resources/ItemTable.asset`, **Under Pressure → Create Item Table**): every item in one place: its text (name, description, effect, icon), its shop placement (home chamber: 0 = base, n = chamber n; `everyChamberFrom`; `consumable`; `requires`; `refillPrice`; sign text and color) and its **levels**. Each level is a row: a label (the backpack's stage names), the price to reach it, and the item's **stats at that level** (named numbers such as `pieces`, `luck`, `charges`; the keys the game reads are listed in `ItemStats`). A one-off item has one row; an upgradeable one has a row per level, bought again at the same machine for the next row's price. A consumable's one row is the price of each. Its Inspector draws each item's levels as a grid (LV, label, price, a column per stat) with buttons to add rows and stat columns and to fill a price curve. Items or level rows missing from the asset come from the code defaults (`ItemTable.Defaults`). Items that need another item first say so on the machine; each item's `effect` line shows on its details page.
 - **Vending machines** are generic, built from the item: a lit sign with the big icon (also on both sides), products on shelves in a real recessed window, a price display with short money ($12.5K, $1.6M, $4.9B), prompts and banners. They're solid, so critters walk around them. **Out-of-order** machines have faded paint, a dead "???" sign, dusty empty shelves and a crooked taped OUT OF ORDER sign; Use gets a thump.
 - `enableVendingMachine` turns the shop off.
 
 ### The items
 
-| Item | Where | Price | What it does |
+The values below are the item table's at the time of writing; the table is the source of truth.
+
+| Item | Where | Price | Stats per level | What it does |
+|---|---|---|---|---|
+| **Backpack** | Base | $500, then ×5 per level up to LV 10 ($977M) | `pieces` = the level (1–10) | Carry spare pieces. See below. |
+| **A Count Ant** (a tiny accountant) | Base | $1,500 | `money bonus` 0.1 | Everything the team earns pays 10% more. |
+| **Lucky Pirate's Foot** (just a peg leg) | Base | $2,000 | `luck` 0.5 | Every lucky-break chance is ×(1 + luck). A green **LUCKY!** pops up whenever something only happened thanks to luck. Lucky breaks so far: BONUS x2 pipes and the Crossing Sign's extra crosses. |
+| **Spider Monkey Serum** (pink corked vial with a monkey tail) | Base | $1,800; refills $500 | `charges` 4 | A dose lasts the whole chamber: walk into a pipe and you climb or vault it with no jump, and climbing and crawling on top go at walking speed. Once owned, its machine sells refills (everyone back to full). |
+| **Spoon** | Base | $2,500 | none | "Pipes aren't real, they can't hurt you." Passive, ON DASH: dashes go through pipes (placed and loose); a dash that would end inside one carries on until clear. |
+| **Water bottle** | Chamber 1 (and the base, as a placeholder) | $400 | `charges` 10, `buff seconds` 45, `speed` 1.2, `dashes` 2 | Sips, each player's own. A sip lasts `buff seconds`: walk ×`speed` and dash `dashes` times in a row. **Sipping:** the critter pulls the bottle into its right hand, lifts it, tips its head back for a few glugs and puts it away (about 2 s); you can keep moving. |
+| **Funnel** | Chamber 2 (needs the bottle) | $2,500 | none | Stand in the leak when a chamber ends to catch it in your bottle. See [Drinking it](#drinking-it-with-the-funnel). |
+| **Crossing Sign** (a crossing guard's STOP paddle) | Chamber 3 | $3,000 | `cross boost` 0.25 | Crosses come down the belt 25% more often: some pieces turn into crosses as they're dealt, and each rides the belt with the paddle held up over it, waving (plus LUCKY! if luck tipped it). |
+| **Filter Piece** (consumable) | Chamber 4 onward | $400 each | | Drops straight into the buyer's hands (what you held is dropped). See [Filters](#filters). |
+| **Outlet** (consumable) | Chamber 4 onward | $600 each | | Same. See [Pieces](#pieces). |
+| **Merge Piece** (consumable) | Chamber 4 onward | $300 each | | Same. See [Pieces](#pieces). |
+| **Drain** (consumable) | Chamber 4 onward | $250 each | | Same. See [Pieces](#pieces). |
+
+### The workbench and Ama Zing!
+In every room (`enableWorkbench`), against the middle of the left wall, on the floor outside the belt. The left strip is `workbenchStripWidth` (2.4 m) wide so you can stand at the bench without being on the belt, and the fixed camera frames it. When the room grows, both re-centre on the wall.
+- **The layout along the wall**, from the camera end: Ama Zing!, a clear tile, the **IN** rug, the bench, the **OUT** rug. Each rug fills a whole tile, with an open plastic tote against the wall (blue IN, green OUT) that the pieces sit in.
+  - **IN tote:** Use with a piece in your hands puts it in (up to `input slots`); empty-handed, Use takes the top one back.
+  - **The bench** is only for building: face it, rotate to pick what to make (known recipes, then tune-ups waiting to be fitted; the hologram shows ◄ ► when there's a choice), and **hold Use** to build, with your progress ring (the ghost: one click starts, another or a right click stops). The pieces it needs come out of the IN tote when it finishes; "any" ingredients take whatever standard pieces are left. With SEMI-AUTO or better, a tap starts it building on its own (tap again to stop); AUTO keeps making the same thing while it has the pieces; DYNAMIC-AUTO moves on to anything it can make.
+  - **OUT tote:** finished pieces pile up (up to `output slots`; full = it won't finish); empty-handed, Use takes the oldest.
+  - A hologram over the bench shows the chosen recipe, what it needs and makes, how long, IN/OUT counts, what's missing (NEEDS…, OUTPUT FULL) and a progress bar. It all works mid-round, between rounds and at the base. Pieces left in the totes go when the level is rebuilt.
+- **Ama Zing!** ("ama zing!", green and cardboard) is the parts kiosk a tile past the IN rug. Use opens its order screen (the inventory panel, without the item buttons): up/down picks, **Use shows the details, Use again orders**, Jump backs out (the ghost can't shop here). The order screen is wider than the inventory and lists, under section headings (the cursor skips them), **UPGRADES**: the bench upgrades (next level and price, or OWNED); and **BLUEPRINTS**: the tune-ups (a blueprint you still make at the bench, so its parts are implied: just the price, AT THE BENCH while one waits to be fitted, OWNED once fitted) and the Ama Zing! Basics recipes in stock (by this chamber, or the deepest reached at the base), listed by the piece they make. Each one's details page has the full story: its stats, and the pieces it takes. Orders come out of LAB FUNDING and arrive as a cardboard box dropping onto the bench:
+  - **bench upgrades** apply on delivery;
+  - **tune-ups** arrive as a kit: a "FIT …" job appears on the bench, and building it (with its pieces) fits it (FITTED: … LV n). Kits waiting are saved (`up_kit_<id>`);
+  - **blueprints** teach the bench the recipe.
+
+### Workbench data
+- **Bench upgrades** are items in the item table marked `workbench`: applied to the bench (they never show in anyone's inventory), sold at Ama Zing!. **QUICK HANDS** (`build speed` 1.25× → 3×, four levels), **INPUT TRAY** (`input slots` 4 → 8), **OUTPUT RACK** (`output slots` 2 → 4), **BENCH AUTOMATION** (`automation` 1 SEMI-AUTO, 2 AUTO, 3 DYNAMIC-AUTO). Before any are bought the bench uses `workbenchInputSlots` (3) and `workbenchOutputSlots` (1) from GameConfig (Workbench); `Bench` in `RecipeBook.cs` gives the current values.
+- **The recipe book** (`Resources/RecipeBook.asset`, **Under Pressure → Create Recipe Book**): what the bench can make, many-to-many. Each recipe: an `id` (saved), a name, the `output` piece, `ingredients` (so many of each piece), `buildSeconds`, and its blueprint: `known` from the start, or found in the shop from `foundFromChamber` on for `blueprintPrice`. Several recipes can take the same pieces and make different things (you'd pick at the bench), and a piece can have several recipes. Found blueprints are saved (`up_bp_<id>`); `testOwnAllItems` knows them all, and Reset Unlocks and Stats forgets them.
+- **Ingredients** are so many of a piece, or **any** standard piece (straight, corner or cross, used for parts; never a filter or other special piece). Named pieces are taken first and "any" takes what's left, commonest first (`Recipes.Use`), so it never eats a piece a named ingredient needs.
+- **Where blueprints are sold** (`soldAt`): **Ama Zing!** (the parts terminal next to the bench) sells only the worst recipe for each standard piece; everything better is a **random shop** find. Neither sells recipes for special pieces (filter, merge, outlet...): those come from their vending machines.
+- **Recipes so far:**
+
+| Recipe | In → out | Time | Blueprint |
 |---|---|---|---|
-| **Backpack** | Base | `backpackPrice` $500, ×`backpackPriceGrowth` (5) each upgrade, up to `backpackMaxLevel` (10) | Carry `backpackPiecesPerLevel` (1) spare piece per level. See below. |
-| **A Count Ant** (a tiny accountant) | Base | `countAntPrice` $1,500 | Everything the team earns pays `countAntBonus` (+10%) more. |
-| **Lucky Pirate's Foot** (just a peg leg) | Base | `pirateFootPrice` $2,000 | Luck +`pirateFootLuck` (50%): every lucky-break chance is ×(1 + luck). A green **LUCKY!** pops up whenever something only happened thanks to luck. Lucky breaks so far: BONUS x2 pipes and the Crossing Sign's extra crosses. |
-| **Spider Monkey Serum** (pink corked vial with a monkey tail) | Base | `serumPrice` $1,800; refills `serumRefillPrice` $500 | `serumCharges` (4) doses. A dose lasts the whole chamber: walk into a pipe and you climb or vault it with no jump, and climbing and crawling on top go at walking speed. Once owned, its machine sells refills (everyone back to full). |
-| **Spoon** | Base | `spoonPrice` $2,500 | "Pipes aren't real, they can't hurt you." Passive, ON DASH: dashes go through pipes (placed and loose); a dash that would end inside one carries on until clear. |
-| **Water bottle** | Chamber 1 (and the base, as a placeholder) | `waterBottlePrice` (code default $750; the asset currently has $400) | `waterBottleCharges` (10) sips, each player's own. A sip lasts `waterBottleBuffSeconds` (45 s): walk ×`waterBottleSpeedMultiplier` (1.2) and dash `waterBottleDashes` (2) times in a row. **Sipping:** the critter pulls the bottle into its right hand, lifts it, tips its head back for a few glugs and puts it away (about 2 s); you can keep moving. |
-| **Funnel** | Chamber 2 | `funnelPrice` $2,500 (needs the bottle) | Stand in the leak when a chamber ends to catch it in your bottle. See [Drinking it](#drinking-it-with-the-funnel). |
-| **Crossing Sign** (a crossing guard's STOP paddle) | Chamber 3 | `crossingSignPrice` $3,000 | Crosses come down the belt `crossingSignBoost` (+25%) more often: some pieces turn into crosses as they're dealt, and each rides the belt with the paddle held up over it, waving (plus LUCKY! if luck tipped it). |
-| **Filter Piece** (consumable) | Chamber 4 onward | `filterPrice` $400 each | Drops straight into the buyer's hands (what you held goes in your backpack, or on the floor). See [Filters](#filters). |
+| CROSS | 2 straights + 1 corner → cross | 6 s | known from the start |
+| STRAIGHT (AMA ZING! BASICS) | 2 corners + 2 any → straight | 6 s | Ama Zing!, chamber 1+, $400 |
+| CORNER (AMA ZING! BASICS) | 2 straights + 2 any → corner | 6 s | Ama Zing!, chamber 1+, $400 |
+| CROSS (AMA ZING! BASICS) | 1 corner + 3 any → cross | 8 s | Ama Zing!, chamber 1+, $600 |
+| CROSS (2 STRAIGHTS) | 2 straights → cross | 4 s | random shop, chamber 2+, $1,500 |
+| CROSS (CORNER BRIDGE) | 1 straight + 1 corner → cross | 4 s | random shop, chamber 3+, $2,000 |
+
+- **Craft looks (cosmetic only):** every recipe has a `craft` tier and the pieces it makes carry that look wherever they go (belt pieces are Factory, plain). **Bootleg** (Ama Zing! Basics): dark duct-tape bands at crooked angles, rust patches, a hose clamp, rusty or copper flange rings. **Handmade** (the starting recipe): a slightly wobbly weld bead along the top, weld rings at the flanges, a hand-painted orange stripe a little off centre. **Artisan** (random-shop finds): polished silver trim rings with copper inlays, silver flange rings, a maker's mark on the base plate. Each piece is rigged a little differently. The decorations sit on the tube (its own surface shows the liquid) and go with a channel when it bursts (`PipeCraft`). **Under Pressure → Debug → Craft Showcase** (in Play mode) lays out every look on the board.
+- **Special-pipe tune-ups** (items marked `workbench`, ordered from Ama Zing!, fitted at the bench): a level can take **pieces as well as money** (`ingredients` on its row; the grid shows them in a "+ pieces" column, and "Edit pieces per level" edits them). FILTER TUNE-UP LV1 PLEATED CARTRIDGE ($500 + 2 any): filtered streams pay +25% (`pay bonus`). OUTLET TUNE-UP LV1 BULK RATE ($800 + 2 any): outlets pay 25% more and charge 25% less (`rate bonus`). MERGE TUNE-UP LV1 AUTO-MIX ($400 + 2 any): a mix changes every stream that came out of the merge at once, instead of following on behind (`auto mix`). They take effect once fitted at the bench. None of them speed up filters, which are slow on purpose.
 
 ### Backpack
-- **Stash:** holding a piece with room in the pack, grab another and the one in your hands shrinks and flies onto your back.
-- **Unpack:** place a piece and the next spare pops into your hands. Empty-handed with nothing in reach, Use takes one out.
-- **Its button:** press it holding a piece to stow it (PACK FULL if there's no room), or empty-handed to take the top one out.
+- **Only its button touches it:** owning a backpack changes nothing about Use (grabbing, placing, buying all work exactly as without one). Pieces go in and come out only with the backpack's item button.
+- **Its button:** holding a piece, stow it (it shrinks and flies onto your back); holding a piece with the pack full, **swap** it for the top piece (the last one put in); empty-handed, take the top one out.
+- **Buying a piece** (filter, drain…) with something in your hands drops what you held, as it does without a backpack.
 - **Looks:** LV1 camping backpack, LV2 adds a fanny pack. From LV3 it's a white lab **hover rig**: a back plate with an arm down to a glowing emitter, spare pieces floating in a soft blue beam behind you starting by your legs (two columns once it holds more than 4). Later levels add twin emitters, orange safety trim, fins and a halo. It rides with your body (jumps, tips forward when you crawl). Stage names, each with a banner: BACKPACK, FANNY PACK ATTACHMENT, HOVER RIG, TALLER BEAM, TWIN EMITTERS, SAFETY TRIM, STABILIZER FINS, OVERCLOCKED BEAM, EXPERIMENTAL FIELD, HALO TOWER.
 
 ### Inventory and item buttons
@@ -236,7 +280,7 @@ The liquid for each chamber comes from the [liquid list](#the-liquid-list). The 
   - The **button bar** has one slot per item button, showing what's on it with the button glyph underneath. Press an item button to put the highlighted item there (it swaps if it was elsewhere). If the highlighted item isn't on a button, the empty slots pulse.
   - The inventory button (`Tab ×` in the corner) or Jump closes it.
   - Size: `inventoryWidth`, `inventoryRowHeight`, `inventoryTextScale`, `inventoryPadding`, `inventoryOpacity` (live in Play mode).
-- **Glyphs:** `Resources/Icons` holds blank input glyphs (key cap, wide key cap, trigger, bumper, face button in Xbox colors, pill) that the game writes the key's name on, plus the item icons (bottle, backpack, ant, peg leg, STOP paddle, funnel, filter, serum, spoon) and the NEW! badge. They're rendered in Blender by `CharacterFactory~/icons.py`.
+- **Glyphs:** `Resources/Icons` holds blank input glyphs (key cap, wide key cap, trigger, bumper, face button in Xbox colors, pill) that the game writes the key's name on, plus the item icons (bottle, backpack, ant, peg leg, STOP paddle, funnel, filter, drain, merge, outlet, serum, spoon) and the NEW! badge. They're rendered in Blender by `CharacterFactory~/icons.py`.
 
 ### Testing toggles
 `testOwnAllItems` (the team owns every item at level 1+ without buying; bottles start empty), `unlockAllCosmetics`, `resetUnlocksOnPlay`.
@@ -294,7 +338,7 @@ Cosmetics are earned or found, never bought. Locked items are skipped in the loc
   | `python export.py` | the FBX models |
   | `python render.py` | preview renders |
   | `python icons.py <out_dir>` | all icons |
-  | `python icons.py badge` / `filter` / `new` / `backpack` | single icons |
+  | `python icons.py badge` / `filter` / `drain` / `merge` / `outlet` / `new` / `backpack` | single icons |
 
 - **Part contract** (what Unity looks for): `Body` with `Head` under it (a mesh, or an empty for the slime); `Eye_L`/`Eye_R` under the Head; `Anchor_Hat` (some species also make an `Anchor_Torso`, which the game doesn't read); `Arm_L/R` (pivot at the shoulder) and `Hand_L/R`; `Leg_L/R` (pivot at the hip) with `Shoe_L/R` under them.
 - **Material contract:** `Tint` / `TintShade` take the body color; `Slime` is a transparent tint and marks the model as a blob; `Glow` is emissive; `Pupil`; anything else keeps its own color.
@@ -394,22 +438,22 @@ Assets/UnderPressure/
 │  │            Items (shop), Progress (unlocks, stats, deepest chamber), ReadyPad (teleporters + elevator),
 │  │            Cash (money formatting), BuildInfo (version), Mats/Prims (runtime art), Dir (grid directions + layers)
 │  ├─ Board/    GridBoard (tiles, occupancy, BFS connectivity), Spout, SpoutHologram
-│  ├─ Pipes/    PipeBuilder (procedural geometry & channel paths, the filter T + canister), PipePiece (states,
+│  ├─ Pipes/    PipeBuilder (procedural geometry & channel paths, the filter T + canister), PipeCraft (craft looks), PipePiece (states,
 │  │            fill, latch visuals, bursts, shatter), TornEnd (burst petals), GlassShatter (stump + shards)
 │  ├─ Conveyor/ Conveyor (belt, spawn bag, Crossing Sign, pit + railing), BeltLever, DecorBelt (rideable scenery belts)
 │  ├─ Flow/     FlowController (multi-stream flow, filters, loops, look-ahead walkers, bursts),
 │  │            LiquidGrade (what a stream is: liquid links, + chains, colors, pay)
-│  ├─ Player/   PlayerController (movement, climb, interaction, locker mode, sips, ghost mode), PlayerRig (FBX
+│  ├─ Player/   PlayerController (movement, climb, interaction, locker mode, sips, ghost mode, bench + Ama Zing! use), PlayerRig (FBX
 │  │            loading + part animation, the ghost wisp, Iridescent), PlayerBackpack, PlayerInputs (per-device action maps),
 │  │            JoinManager (slots, player colors, join/leave), CritterLook (colors, finishes, looks + save),
-│  │            Closet (lockers), Accessories, VendingMachine, ArrivalPad, NewBadge, PlacementPreview, SlimeTrail
+│  │            Closet (lockers), Accessories, VendingMachine, Workbench (+ Kits), AmaZingTerminal, ArrivalPad, NewBadge, PlacementPreview, SlimeTrail
 │  ├─ UI/       Hud (roster, pipes goal, panels, NEW! stickers, UI confetti), HoloMoney, InventoryPanel,
-│  │            Glyphs (+ KeyGlyph), FloatingTag, OutletLabel, PauseMenu, GameSettings
+│  │            Glyphs (+ KeyGlyph), FloatingTag, OutletLabel, OutletDisplay (the outlet's hologram), PauseMenu, GameSettings
 │  ├─ Style/    ChamberBuilder (room, walls, doorways, decor, Flicker, Watcher), SecretDoor (door, EXIT sign,
 │  │            teleporter room), Theme (grime, liquids), WallMonitor
 │  └─ Juice/    Juice (hit-stop, slow-mo, tweens, Springy), CameraRig (shake, follow-cam), Fx (particles), Popups (+ Banner),
 │               Sfx (synthesized audio), Music (synth + stems, ducking), PanicRiser (live tension synth),
-│               CharredRemains, SlimePuddle, Tossed (debris), GrimeOverlay (work in progress: see HANDOFF)
+│               CharredRemains, SlimePuddle, SlimeCrawler (the angry slime in the pipes), Tossed (debris), GrimeOverlay (work in progress: see HANDOFF)
 ├─ Editor/      UnderPressureMenu, UnderPressureBuild (shader keep-alive), UnderPressureIconImport
 ├─ Resources/   Characters/ (5 species × S/M/L FBX), Icons/ (glyphs, items, badge), Songs/ (music stems),
 │               UnderPressureShaderKeep/

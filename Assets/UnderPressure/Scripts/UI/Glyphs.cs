@@ -17,8 +17,9 @@ namespace UnderPressure
         {
             if (string.IsNullOrEmpty(name)) return null;
             if (cache.TryGetValue(name, out var s) && s != null) return s;
+            if (missing.Contains(name)) return null;
             var tex = Resources.Load<Texture2D>("Icons/" + name);
-            if (tex == null) { Debug.LogWarning("[UnderPressure] Missing icon Resources/Icons/" + name + ".png"); return null; }
+            if (tex == null) { missing.Add(name); Debug.LogWarning("[UnderPressure] Missing icon Resources/Icons/" + name + ".png"); return null; } // (once)
             tex.wrapMode = TextureWrapMode.Clamp;
             s = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
             s.name = name;
@@ -26,7 +27,9 @@ namespace UnderPressure
             return s;
         }
 
-        public static void Clear() => cache.Clear();
+        static readonly System.Collections.Generic.HashSet<string> missing = new System.Collections.Generic.HashSet<string>();
+
+        public static void Clear() { cache.Clear(); missing.Clear(); }
     }
 
     /// <summary>One input prompt drawn as a little key cap or controller button with its name on it.</summary>

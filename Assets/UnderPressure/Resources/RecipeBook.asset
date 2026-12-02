@@ -1,0 +1,108 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0bb210d97e31d3409af37ddf437ab80, type: 3}
+  m_Name: RecipeBook
+  m_EditorClassIdentifier: Assembly-CSharp::UnderPressure.RecipeBook
+  recipes:
+  - id: cross_2s1c
+    name: CROSS
+    output: 2
+    ingredients:
+    - any: 0
+      piece: 0
+      count: 2
+    - any: 0
+      piece: 1
+      count: 1
+    buildSeconds: 6
+    craft: 2
+    known: 1
+    foundFromChamber: 0
+    blueprintPrice: 0
+    soldAt: 1
+  - id: cross_2s
+    name: CROSS (2 STRAIGHTS)
+    output: 2
+    ingredients:
+    - any: 0
+      piece: 0
+      count: 2
+    buildSeconds: 4
+    craft: 3
+    known: 0
+    foundFromChamber: 2
+    blueprintPrice: 1500
+    soldAt: 1
+  - id: cross_1s1c
+    name: CROSS (CORNER BRIDGE)
+    output: 2
+    ingredients:
+    - any: 0
+      piece: 0
+      count: 1
+    - any: 0
+      piece: 1
+      count: 1
+    buildSeconds: 4
+    craft: 3
+    known: 0
+    foundFromChamber: 3
+    blueprintPrice: 2000
+    soldAt: 1
+  - id: basic_straight
+    name: STRAIGHT (AMA ZING! BASICS)
+    output: 0
+    ingredients:
+    - any: 0
+      piece: 1
+      count: 2
+    - any: 1
+      piece: 0
+      count: 2
+    buildSeconds: 6
+    craft: 1
+    known: 0
+    foundFromChamber: 1
+    blueprintPrice: 400
+    soldAt: 0
+  - id: basic_corner
+    name: CORNER (AMA ZING! BASICS)
+    output: 1
+    ingredients:
+    - any: 0
+      piece: 0
+      count: 2
+    - any: 1
+      piece: 0
+      count: 2
+    buildSeconds: 6
+    craft: 1
+    known: 0
+    foundFromChamber: 1
+    blueprintPrice: 400
+    soldAt: 0
+  - id: basic_cross
+    name: CROSS (AMA ZING! BASICS)
+    output: 2
+    ingredients:
+    - any: 0
+      piece: 1
+      count: 1
+    - any: 1
+      piece: 0
+      count: 3
+    buildSeconds: 8
+    craft: 1
+    known: 0
+    foundFromChamber: 1
+    blueprintPrice: 600
+    soldAt: 0

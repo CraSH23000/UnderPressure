@@ -407,6 +407,29 @@ namespace UnderPressure
                 () => { clamp.gameObject.SetActive(false); clamp.localScale = Vector3.one; });
         }
 
+        bool angry;
+        float danceT;
+
+        /// <summary>Every stream goes to an outlet: the slime throws a tantrum against the glass.</summary>
+        public void SetAngry(bool on) { angry = on; if (on) eyePunch = 0.6f; }
+
+        /// <summary>The slime is out crawling through the pipes (its bulb is empty).</summary>
+        public void SetSlimeAway(bool away)
+        {
+            if (slime != null) slime.gameObject.SetActive(!away);
+            if (away) angry = false;
+        }
+
+        /// <summary>Back in its bulb after bursting an outlet: it pops in and dances happily for a while.</summary>
+        public void SlimeHome()
+        {
+            SetSlimeAway(false);
+            angry = false;
+            danceT = 5f;
+            jelly.Squash(0.6f);
+            Fx.Burst(CenterTop, slimeColor, Color.white, 18, 3f, 0.15f, 0.6f, -0.2f);
+        }
+
         public void Burst()
         {
             spring.Squash(-0.6f);
@@ -520,7 +543,21 @@ namespace UnderPressure
             slime.localPosition = Vector3.Lerp(slime.localPosition, want, 1f - Mathf.Exp(-6f * dt));
             slime.localRotation = Quaternion.Euler(Mathf.Sin(tt * 0.7f) * 6f * e01, 0f, Mathf.Sin(tt * 0.9f + 2f) * 6f * e01);
 
-            if (won)
+            if (angry)
+            {
+                // the tantrum: pressed to the glass, shaking, wobbling furiously
+                slime.localPosition += new Vector3(Random.Range(-1f, 1f), 0f, -0.5f) * d * 0.05f;
+                if (Random.value < dt * 10f) jelly.Squash(Random.Range(-0.35f, 0.35f));
+            }
+            if (danceT > 0f)
+            {
+                // a happy little dance: spinning, swaying and hopping
+                danceT -= dt;
+                slime.localRotation = Quaternion.Euler(0f, Time.time * 300f, Mathf.Sin(Time.time * 10f) * 18f);
+                happyTimer -= dt;
+                if (happyTimer <= 0f) { happyTimer = 0.28f; jelly.Squash(0.4f); }
+            }
+            else if (won)
             {
                 happyTimer -= dt;
                 if (happyTimer <= 0f) { happyTimer = 0.55f; jelly.Squash(0.25f); }

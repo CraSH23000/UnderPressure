@@ -152,10 +152,10 @@ namespace UnderPressure
             {
                 var (cell, from, d) = queue.Dequeue();
                 var p = Get(cell);
-                if (p == null || depth.ContainsKey(p) || !p.HasOpening(from)) continue;
+                if (p == null || depth.ContainsKey(p) || !p.Accepts(from)) continue; // (a merge's outlet doesn't take liquid in)
                 depth[p] = d;
                 foreach (var o in p.WorldOpenings())
-                    queue.Enqueue((cell + DirUtil.Offset(o), DirUtil.Opposite(o), d + 1));
+                    if (p.Feeds(o)) queue.Enqueue((cell + DirUtil.Offset(o), DirUtil.Opposite(o), d + 1));
             }
 
             var delta = new Delta { newlyConnected = new List<PipePiece>(), newlyDisconnected = new List<PipePiece>() };
@@ -173,11 +173,11 @@ namespace UnderPressure
                 foreach (var o in p.WorldOpenings())
                 {
                     var n = p.Cell + DirUtil.Offset(o);
-                    if (IsSpout(n) && Spout.Out == DirUtil.Opposite(o)) joined.Add(o);
+                    if (IsSpout(n) && Spout.Out == DirUtil.Opposite(o)) { if (p.Accepts(o)) joined.Add(o); }
                     else
                     {
                         var np = Get(n);
-                        if (np != null && np.HasOpening(DirUtil.Opposite(o))) joined.Add(o);
+                        if (PipePiece.Joins(p, o, np)) joined.Add(o); // (nothing clamps onto a drain)
                     }
                 }
                 int rank = delta.newlyConnected.IndexOf(p);

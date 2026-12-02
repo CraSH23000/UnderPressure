@@ -192,6 +192,11 @@ namespace UnderPressure
                     machines.Add(VendingMachine.Create(level.transform, new Vector3(x, 0f, z), Quaternion.Euler(0f, 180f, 0f), item, item != null ? 2 : 0, i).transform);
                 }
             }
+            if (cfg.enableWorkbench)
+            {
+                Workbench.Create(level.transform, BenchPos(L));
+                AmaZingTerminal.Create(level.transform, TerminalPos(L));
+            }
             PadAnchor = new Vector3((L.boardMinX + L.boardMaxX) * 0.5f, 0f, L.padZ);
             PadSpacing = 5.0f; // teleporters are ~4.6 wide including their tesla coils (up to three side by side)
 
@@ -323,7 +328,7 @@ namespace UnderPressure
             int lockers = cfg.enableLockers ? lockerCount : 0;
             L.closets = lockers > 0;
             L.zBack = L.zT + hw + (L.closets ? Mathf.Max(1.1f, cfg.closetStripDepth) : 1.1f);
-            L.roomL = L.xL - hw - 1.3f; L.roomR = L.xR + hw + 1.3f;
+            L.roomL = L.xL - hw - (cfg.enableWorkbench ? Mathf.Max(1.3f, cfg.workbenchStripWidth) : 1.3f); L.roomR = L.xR + hw + 1.3f;
             L.roomFront = L.zB - hw - 3f;
             // every floor tile in the room is walkable: outside the belt loop too, up to the side walls and the front edge
             L.walk = Rect.MinMaxRect(L.roomL + 0.25f, L.roomFront + 0.3f, L.roomR - 0.25f, L.closets ? L.zBack - 0.3f : L.zT + hw);
@@ -342,8 +347,8 @@ namespace UnderPressure
                 new Vector3(L.xL, 0f, L.zT - pitGap),
             };
             L.pitCenter = new Vector3(L.xL, 0f, L.zT - pitGap + hw + 0.15f);
-            L.frame = new Bounds();
-            L.frame.SetMinMax(new Vector3(L.xL - hw - 0.3f, 0f, L.zB - hw - 0.2f), new Vector3(L.xR + hw + 0.3f, 1f, L.closets ? L.zBack + 0.2f : L.zT + hw + 0.8f));
+            L.frame = new Bounds(); // (with the workbench, the left strip is in frame too)
+            L.frame.SetMinMax(new Vector3(cfg.enableWorkbench ? L.roomL + 0.1f : L.xL - hw - 0.3f, 0f, L.zB - hw - 0.2f), new Vector3(L.xR + hw + 0.3f, 1f, L.closets ? L.zBack + 0.2f : L.zT + hw + 0.8f));
             return L;
         }
 
@@ -413,6 +418,8 @@ namespace UnderPressure
                 Closet.Create(level.transform, ClosetKind.Locker, new Vector3(L.closetXs[i], 0f, ChamberBuilder.BackWallZ), i);
             lockerXs = L.closetXs;
             foreach (var m in machines) if (m != null) m.position += new Vector3(dx, 0f, 0f);
+            if (Workbench.Instance != null) Workbench.Instance.transform.position = BenchPos(L);   // (rows were added at the bottom:
+            if (AmaZingTerminal.Instance != null) AmaZingTerminal.Instance.transform.position = TerminalPos(L); // the wall's middle moved)
             PadAnchor = new Vector3((L.boardMinX + L.boardMaxX) * 0.5f, 0f, L.padZ);
             playerSpawnX = L.boardMinX - cfg.laneWidth * 0.5f;
             playerSpawnZ = (L.boardMinZ + L.boardMaxZ) * 0.5f;
@@ -438,6 +445,12 @@ namespace UnderPressure
                 Fx.Burst(new Vector3(x, 0.2f, L.roomFront + 0.3f), dust, new Color(0.55f, 0.56f, 0.58f), 6, 1.6f, 0.16f, 0.7f, -0.05f);
             Debug.Log($"[UnderPressure] Room grew for {want} players: {L.cols}x{L.rows} board.");
         }
+
+        /// <summary>The workbench: against the middle of the left wall (the part along the belt's left run).</summary>
+        static Vector3 BenchPos(RoomLayout L) => new Vector3(L.roomL + 0.12f + Workbench.Depth * 0.5f, 0f, (L.zB + L.zT) * 0.5f);
+
+        /// <summary>Ama Zing!: against the left wall a whole tile past the input rug (toward the camera).</summary>
+        static Vector3 TerminalPos(RoomLayout L) => BenchPos(L) + new Vector3(-0.05f, 0f, -Workbench.HalfSpan - Workbench.Rug - 0.4f);
 
         /// <summary>How many vending machines this room has.</summary>
         int MachineCount(GameConfig cfg) => InBase ? Mathf.Max(1, cfg.baseVendingMachines) : Mathf.Max(1, Items.StockFor(ChamberNumber).Count);

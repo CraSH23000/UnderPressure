@@ -55,6 +55,13 @@ namespace UnderPressure
             flow.PieceFilled += OnPieceFilled;
             flow.LoopCompleted += OnLoop;
             flow.Spilled += OnSpill;
+            flow.AlsoSpilled += OnAlsoSpill;
+            flow.StreamDrained += OnStreamDrained;
+            flow.AllDrained += OnAllDrained;
+            flow.OutletMoney += OnOutletMoney;
+            flow.SlimeMad += OnSlimeMad;
+            flow.SlimeLeft += () => { board.Spout.SetSlimeAway(true); Sfx.Play(Sfx.I != null ? Sfx.I.splat : null, 0.7f, 0.7f); };
+            flow.SlimeHome += () => { if (board != null && board.Spout != null) board.Spout.SlimeHome(); };
 
             restart = new InputAction("Restart", InputActionType.Button);
             restart.AddBinding("<Keyboard>/space");
@@ -167,7 +174,9 @@ namespace UnderPressure
                     UpdatePanic();
                     hud.SetTimer("", "", Color.white);
                     var holo = board.Spout.Hologram;
-                    if (Panic)
+                    if (flow.SlimeMood > 0)
+                        holo.Set(flow.SlimeMood == 1 ? "UNACCEPTABLE" : "INCOMING", flow.SlimeMood == 1 ? "it's all going down the outlets" : "the slime is in the pipes", true);
+                    else if (Panic)
                     {
                         int left = Mathf.CeilToInt(flow.SecondsToSpill); // seconds, at the current flow speed
                         holo.Set(left <= 0 ? "LEAK!" : $"LEAK IN {left}!", "lay pipe ahead!", true);
@@ -258,6 +267,7 @@ namespace UnderPressure
             Current = State.Flowing;
             board.Spout.Pressure = 0.25f;
             board.Spout.Burst();
+            endedInDrain = false;
             flow.Begin();
             Sfx.Play(Sfx.I != null ? Sfx.I.whoosh : null, 0.9f, 1f, 0f);
             Juice.Shake(0.4f);
@@ -381,13 +391,54 @@ namespace UnderPressure
             foreach (var pl in Game.Players) if (pl != null) pl.Cheer();
         }
 
+        /// <summary>The round ended with every stream poured down a drain (no spill): the loss banner says so.</summary>
+        bool endedInDrain;
+
+        /// <summary>A stream poured down a drain and is gone: a gurgle and a little splash at the grate.</summary>
+        void OnStreamDrained(Vector3 pos, LiquidGrade grade)
+        {
+            Popup.Spawn(pos + Vector3.up * 0.9f, "DRAINED", grade.Glow.maxColorComponent > 0.05f ? grade.Glow : grade.Color, 32, 0.9f);
+            Fx.Burst(pos, grade.Color, Color.white, 12, 2f, 0.08f, 0.4f, 1.2f, true);
+            Sfx.Play(Sfx.I != null ? Sfx.I.bloop : null, 0.7f, 0.55f);
+            Juice.Delay(0.12f, () => Sfx.Play(Sfx.I != null ? Sfx.I.bloop : null, 0.5f, 0.45f));
+        }
+
+        /// <summary>An outlet billed (negative) or paid (positive) another whole dollar: it's part of the round's money.</summary>
+        void OnOutletMoney(PipePiece p, long delta)
+        {
+            Money += delta;
+            hud.PunchMoney(0.25f);
+        }
+
+        /// <summary>Every stream pours into an outlet, so nothing will ever spill: the spout's slime is having none of it.</summary>
+        void OnSlimeMad()
+        {
+            board.Spout.SetAngry(true);
+            Banner.Show("THE SLIME IS FURIOUS!", Mats.Danger, 100, 1.6f, -60f);
+            Sfx.Play(Sfx.I != null ? Sfx.I.alarm : null, 0.7f, 0.8f, 0f);
+            Juice.Shake(0.3f);
+        }
+
+        /// <summary>The last stream went down a drain: nothing can spill any more, so the round ends cleanly.</summary>
+        void OnAllDrained(Vector3 pos)
+        {
+            Panic = false;
+            endedInDrain = true;
+            Current = Distance >= cfg.goalDistance ? State.Won : State.Lost;
+            Game.Conveyor?.ResetSpeed();
+            board.Spout.Hologram.Set(Current == State.Won ? "PASSED" : "ALL DRAINED", "", Current != State.Won);
+            Banner.Show("ALL DRAINED", Mats.Liquid, 90, 1.2f);
+            Juice.Shake(0.2f);
+            Juice.Delay(0.9f, BeginIntermission);
+        }
+
         void OnSpill(Vector3 pos, Vector3 dir)
         {
             Panic = false;
             Current = Distance >= cfg.goalDistance ? State.Won : State.Lost;
             Game.Conveyor?.ResetSpeed(); // off the clock: idle speed, lever back to default (still usable)
             Progress.OnSpill(pos, dir);
-            FunnelCatch(pos, dir);
+            FunnelCatch(pos, dir, flow.SpillGrade);
             if (Game.Bootstrap != null && !Game.Bootstrap.InBase)
             {
                 // what spilled moves the lab's grime, shown as a ring rolling out from here
@@ -407,7 +458,7 @@ namespace UnderPressure
                     Fx.Burst(pos, Mats.Liquid, new Color(0.7f, 1f, 0.75f), 35, 6f, 0.24f, 0.9f, 2.2f, true,
                         ParticleSystemShapeType.Cone, 0.1f, Quaternion.LookRotation(axis * s + Vector3.up * 0.8f));
                 Fx.Sparks(pos, 20, 7f);
-                Banner.Show(flow.LastBurstFilter ? "FILTER SHATTERED!" : "PIPE BURST!", Mats.Danger, 120, 1.4f);
+                Banner.Show(flow.LastBurstSlime ? "SLIME TANTRUM!" : flow.LastBurstFilter ? "FILTER SHATTERED!" : "PIPE BURST!", Mats.Danger, 120, 1.4f);
                 Progress.AddTeam(Progress.TeamPipeBursts);
             }
             else
@@ -426,12 +477,30 @@ namespace UnderPressure
             Juice.Delay(0.6f, BeginIntermission);
         }
 
+        /// <summary>Another stream leaked in the same moment as the one OnSpill handled (e.g. a filter's two outlets the
+        /// same distance out): it gets its own splash, puddle, spray and funnel catch. The round end was already handled.</summary>
+        void OnAlsoSpill(Vector3 pos, Vector3 dir, LiquidGrade grade)
+        {
+            Progress.OnSpill(pos, dir);
+            FunnelCatch(pos, dir, grade);
+            if (Game.Bootstrap != null && !Game.Bootstrap.InBase)
+            {
+                float want = grade.SpillGrime;
+                float applied = Game.Bootstrap.AddGrime(want);
+                if (GrimeOverlay.I != null) GrimeOverlay.I.Ring(pos, applied, want);
+            }
+            Juice.Shake(0.3f);
+            Fx.Burst(pos, Mats.Liquid, new Color(0.7f, 1f, 0.75f), 45, 5.5f, 0.24f, 0.9f, 2.2f, true,
+                ParticleSystemShapeType.Cone, 0.1f, Quaternion.LookRotation(dir + Vector3.up * 0.6f));
+            Sfx.Play(Sfx.I != null ? Sfx.I.splat : null, 0.8f, 0.92f);
+            SlimePuddle.Spawn(new Vector3(pos.x + dir.x * 0.7f, 0f, pos.z + dir.z * 0.7f), dir);
+        }
+
         /// <summary>The funnel: anyone with a bottle standing in the leak catches some. Water refills it; anything else
         /// contaminates it (side effects when they drink).</summary>
-        void FunnelCatch(Vector3 pos, Vector3 dir)
+        void FunnelCatch(Vector3 pos, Vector3 dir, LiquidGrade grade) // grade: whichever stream leaked here (filters can change it)
         {
             if (!Items.TeamOwns(Items.Funnel) || !Items.TeamOwns(Items.WaterBottle)) return;
-            var grade = flow.SpillGrade;       // whichever stream leaked (filters can change it)
             bool water = grade.water && grade.level == 0;
             string name = grade.Name;
             foreach (var pl in Game.Players)
@@ -631,7 +700,7 @@ namespace UnderPressure
             string left =
                 $"DEEPEST CHAMBER  {furthest:00}\n" +
                 $"LAB FUNDING  <color=#FD4>${Cash.Hud(Game.Bootstrap.Bank)}</color>\n" +
-                $"WATER BOTTLES  {(bottles ? "<color=#9EF>ISSUED</color>" : $"${cfg.waterBottlePrice:N0}")}";
+                $"WATER BOTTLES  {(bottles ? "<color=#9EF>ISSUED</color>" : $"${Items.NextPrice(Items.WaterBottle):N0}")}";
             string right =
                 $"SUBJECTS  {Game.Players.Count}/{JoinManager.MaxPlayers}\n" +
                 "CLOCK  <color=#9EF>OFF</color>\n" +
@@ -657,7 +726,7 @@ namespace UnderPressure
             if (won) Game.Bootstrap.Bank += Money;
             if (won) Progress.ReachedChamber(Game.Bootstrap.ChamberNumber + 1); // passing a chamber unlocks the next one (CONTINUE at the base)
 
-            Banner.Show(won ? "PLUMBING COMPLETE!" : "SPILLED!", won ? Mats.Money : Mats.Danger, 120, 2.2f, 120f);
+            Banner.Show(won ? "PLUMBING COMPLETE!" : endedInDrain ? "DRAINED TOO SOON!" : "SPILLED!", won ? Mats.Money : Mats.Danger, 120, 2.2f, 120f);
             if (won)
             {
                 Sfx.Play(Sfx.I != null ? Sfx.I.fanfare : null, 0.9f, 1.12f, 0f);

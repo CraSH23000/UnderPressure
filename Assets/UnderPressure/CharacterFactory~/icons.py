@@ -351,6 +351,85 @@ def filterpiece():
     render("item_filter")
 
 
+def outlet():
+    """Outlet: a small violet portal in a steel ring on a foot, a pipe running into it, a coin above."""
+    cf.reset_scene()
+    studio((256, 256), samples=64)
+    steel = cf.mat("Steel", (0.58, 0.6, 0.66), rough=0.3, metal=0.85)
+    pipe = cf.mat("Pipe", (0.86, 0.88, 0.92), rough=0.25, metal=0.6)
+    swirl = cf.mat("Swirl", (0.55, 0.3, 1.0), rough=0.3, emission=(0.5, 0.15, 1.0))
+    core = cf.mat("Core", (0.1, 0.04, 0.22), rough=0.5, emission=(0.15, 0.03, 0.35))
+    gold = cf.mat("Gold", (1.0, 0.8, 0.25), rough=0.25, metal=1.0)
+    parts = []
+    parts.append(cf.box("Foot", (0, 0.05, 0.04), (0.55, 0.25, 0.08), steel, bevel=0.02))
+    parts.append(cf.cylinder("Core", (0, 0.0, 0.42), 0.3, 0.05, core, rot=(90, 0, 0)))
+    parts.append(cf.cylinder("Swirl", (0, -0.03, 0.42), 0.27, 0.02, swirl, rot=(90, 0, 0)))
+    parts.append(cf.torus("Ring", (0, -0.02, 0.42), 0.31, 0.05, steel))
+    parts[-1].rotation_euler = (math.radians(90), 0, 0)
+    parts.append(cf.cylinder("Pipe", (0, -0.42, 0.22), 0.09, 0.5, pipe, rot=(90, 0, 0)))
+    parts.append(cf.cylinder("Coin", (0.3, -0.05, 0.85), 0.11, 0.03, gold, rot=(90, 0, 20)))
+    group(parts, (0, 0, math.radians(-30)), (0, 0, 0.4))
+    camera(16, 1.45, (0, 0, 0.45))
+    render("item_outlet")
+
+
+def merge():
+    """Merge piece: a + of pipes into a squat hub, three inlets capped, an orange arrow out the fourth."""
+    cf.reset_scene()
+    studio((256, 256), samples=64)
+    pipe = cf.mat("Pipe", (0.86, 0.88, 0.92), rough=0.25, metal=0.6)
+    flange = cf.mat("Flange", (0.55, 0.58, 0.62), rough=0.35, metal=0.8)
+    cap = cf.mat("Cap", (0.4, 0.43, 0.48), rough=0.4, metal=0.9)
+    orange = cf.mat("Orange", (1.0, 0.5, 0.08), rough=0.4, emission=(0.8, 0.3, 0.02))
+    slime = cf.mat("Slime", (0.3, 1.0, 0.35), rough=0.1, emission=(0.2, 0.9, 0.25))
+    water = cf.mat("Clean", (0.45, 0.8, 1.0), rough=0.1, emission=(0.2, 0.5, 0.9))
+    parts = []
+    r = 0.1
+    for name, loc, rot in (("ArmL", (-0.32, 0, 0.3), (0, 90, 0)), ("ArmR", (0.32, 0, 0.3), (0, 90, 0)),
+                           ("ArmB", (0, 0.32, 0.3), (90, 0, 0)), ("ArmF", (0, -0.32, 0.3), (90, 0, 0))):
+        parts.append(cf.cylinder(name, loc, r, 0.4, pipe, rot=rot))
+    # caps on the three inlets, an orange band on the outlet (toward the camera)
+    for loc, rot in (((-0.53, 0, 0.3), (0, 90, 0)), ((0.53, 0, 0.3), (0, 90, 0)), ((0, 0.53, 0.3), (90, 0, 0))):
+        parts.append(cf.cylinder("Cap", loc, r * 1.35, 0.06, cap, rot=rot))
+    parts.append(cf.cylinder("Band", (0, -0.42, 0.3), r * 1.15, 0.08, orange, rot=(90, 0, 0)))
+    parts.append(cf.cylinder("FlangeOut", (0, -0.53, 0.3), r * 1.35, 0.06, flange, rot=(90, 0, 0)))
+    parts.append(cf.cylinder("Hub", (0, 0, 0.32), 0.2, 0.34, flange))
+    parts.append(cf.box("HubTop", (0, 0, 0.5), (0.4, 0.4, 0.05), flange, bevel=0.05))
+    # the arrow on top, pointing out the outlet
+    parts.append(cf.box("Shaft", (0, 0.06, 0.54), (0.07, 0.2, 0.03), orange, bevel=0.005))
+    parts.append(cf.box("Head", (0, -0.08, 0.54), (0.14, 0.14, 0.03), orange, bevel=0.005, rot=(0, 0, 45)))
+    # two drops coming in, one out
+    parts.append(cf.sphere("In1", (-0.66, 0, 0.18), (0.06, 0.06, 0.08), slime))
+    parts.append(cf.sphere("In2", (0.66, 0, 0.18), (0.06, 0.06, 0.08), water))
+    group(parts, (0, 0, math.radians(-25)), (0, 0, 0.4))
+    camera(30, 1.55, (0, 0, 0.32))
+    render("item_merge")
+
+
+def drain():
+    """Drain piece: a square floor grate over a dark hole, a drop of slime falling in."""
+    cf.reset_scene()
+    studio((256, 256), samples=64)
+    steel = cf.mat("Steel", (0.6, 0.63, 0.68), rough=0.3, metal=0.85)
+    hole = cf.mat("Hole", (0.02, 0.02, 0.025), rough=0.6)
+    slime = cf.mat("Slime", (0.3, 1.0, 0.35), rough=0.1, emission=(0.2, 0.9, 0.25))
+    parts = []
+    g, rim = 0.42, 0.08
+    parts.append(cf.box("Hole", (0, 0, 0.0), (g * 2, g * 2, 0.04), hole, bevel=0.005))
+    for s in (-1, 1):
+        parts.append(cf.box("RimX", (s * (g + rim / 2), 0, 0.03), (rim, g * 2 + rim * 2, 0.08), steel, bevel=0.015))
+        parts.append(cf.box("RimY", (0, s * (g + rim / 2), 0.03), (g * 2, rim, 0.08), steel, bevel=0.015))
+    for i in range(5):
+        x = -g + (i + 1) * (g * 2 / 6)
+        parts.append(cf.box("Bar", (x, 0, 0.03), (0.04, g * 2, 0.05), steel, bevel=0.008))
+    parts.append(cf.box("Cross", (0, 0, 0.035), (g * 2, 0.04, 0.05), steel, bevel=0.008))
+    parts.append(cf.sphere("Drop", (0.1, -0.15, 0.62), (0.12, 0.12, 0.17), slime))
+    parts.append(cf.sphere("Drop2", (0.1, -0.15, 0.36), (0.07, 0.07, 0.09), slime))
+    group(parts, (0, 0, math.radians(-20)), (0, 0, 0.1))
+    camera(30, 1.55, (0, 0, 0.25))
+    render("item_drain")
+
+
 def serum():
     """Spider Monkey Serum: a corked lab vial of glowing pink serum, a monkey's tail curled round it."""
     cf.reset_scene()
@@ -439,6 +518,18 @@ if __name__ == "__main__":
         OUT = "out/icons"
         serum(); spoon()
         sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[-1] == "outlet":
+        OUT = "out/icons"
+        outlet()
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[-1] == "merge":
+        OUT = "out/icons"
+        merge()
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[-1] == "drain":
+        OUT = "out/icons"
+        drain()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[-1] == "filter":
         OUT = "out/icons"
         filterpiece()
@@ -461,4 +552,4 @@ if __name__ == "__main__":
     face_button()
     bottle()
     backpack()
-    ant(); pegleg(); crossing(); funnel(); filterpiece(); serum(); spoon()
+    ant(); pegleg(); crossing(); funnel(); filterpiece(); drain(); merge(); outlet(); serum(); spoon()
