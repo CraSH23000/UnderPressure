@@ -4,12 +4,12 @@ using UnityEngine;
 
 namespace UnderPressure
 {
-    /// <summary>So many of one kind of piece, as part of a recipe (or of a bench upgrade). 'any' = any standard piece
-    /// (straight, corner or cross), used for parts.</summary>
+    /// <summary>So many of one kind of piece, as part of a recipe (or of a bench upgrade). 'any' = any piece at all,
+    /// used for parts (standard pieces are used up before special ones).</summary>
     [Serializable]
     public class RecipeIngredient
     {
-        [Tooltip("Any standard piece will do (straight, corner or cross: never a filter or other special piece). 'piece' is ignored.")]
+        [Tooltip("Any piece will do, special ones included (standard pieces are used first). 'piece' is ignored.")]
         public bool any;
         public PipeType piece = PipeType.Straight;
         [Min(1)] public int count = 1;
@@ -111,6 +111,8 @@ namespace UnderPressure
                 Make("basic_straight", "STRAIGHT (AMA ZING! BASICS)", S, 6f, false, 1, 400, BlueprintShop.AmaZing, (C, 2), (Any, 2)),
                 Make("basic_corner", "CORNER (AMA ZING! BASICS)", C, 6f, false, 1, 400, BlueprintShop.AmaZing, (S, 2), (Any, 2)),
                 Make("basic_cross", "CROSS (AMA ZING! BASICS)", X, 8f, false, 1, 600, BlueprintShop.AmaZing, (C, 1), (Any, 3)),
+                // the bootleg way to PEX: four of anything, so it needs the bench's INPUT TRAY first (it starts with 3 slots)
+                Make("basic_pex", "PEX (AMA ZING! BASICS)", PipeType.Pex, 10f, false, 7, 1500, BlueprintShop.AmaZing, (Any, 4)),
                 // better ways to the same cross: random-shop finds
                 Make("cross_2s", "CROSS (2 STRAIGHTS)", X, 4f, false, 2, 1500, BlueprintShop.RandomShop, (S, 2)),
                 Make("cross_1s1c", "CROSS (CORNER BRIDGE)", X, 4f, false, 3, 2000, BlueprintShop.RandomShop, (S, 1), (C, 1)),
@@ -143,13 +145,14 @@ namespace UnderPressure
         /// <summary>Blueprints the random shop may offer in this chamber (not found yet, and deep enough).</summary>
         public static List<Recipe> FindableIn(int chamber) => All.FindAll(r => r != null && r.soldAt == BlueprintShop.RandomShop && !Known(r) && chamber >= r.foundFromChamber);
 
-        /// <summary>Can an 'any' ingredient use this piece? Only standard pieces are used for parts.</summary>
+        /// <summary>Straight, corner or cross: what 'any' ingredients use up before touching a special piece.</summary>
         public static bool IsStandard(PipeType t) => t == PipeType.Straight || t == PipeType.Corner || t == PipeType.Cross;
 
         /// <summary>
         /// Which pieces (counts by kind) a list of ingredients would use from 'have', or null if it can't be made.
-        /// Named pieces are taken first; 'any' then takes whatever standard pieces are left, the commonest first, so it
-        /// never eats a piece a named ingredient needed.
+        /// Named pieces are taken first; 'any' then takes whatever is left: standard pieces first (the commonest first),
+        /// then special ones, so it never eats a piece a named ingredient needed, and a filter only goes for parts
+        /// when nothing plainer is there.
         /// </summary>
         public static Dictionary<PipeType, int> Use(List<RecipeIngredient> ingredients, IDictionary<PipeType, int> have)
         {
@@ -173,6 +176,7 @@ namespace UnderPressure
             {
                 PipeType best = PipeType.Straight; int most = 0;
                 foreach (var kv in left) if (IsStandard(kv.Key) && kv.Value > most) { best = kv.Key; most = kv.Value; }
+                if (most <= 0) foreach (var kv in left) if (kv.Value > most) { best = kv.Key; most = kv.Value; }
                 if (most <= 0) return null;
                 left[best] = most - 1;
                 used.TryGetValue(best, out int u);
@@ -214,6 +218,7 @@ namespace UnderPressure
             {
                 PipeType.Straight => "straight", PipeType.Corner => "corner", PipeType.Cross => "cross",
                 PipeType.Filter => "filter", PipeType.Drain => "drain", PipeType.Merge => "merge", PipeType.Outlet => "outlet",
+                PipeType.Pex => "PEX tube",
                 _ => t.ToString().ToLowerInvariant(),
             };
             return count == 1 ? n : n + "s";

@@ -115,9 +115,16 @@ namespace UnderPressure.Tests
         }
 
         [Test]
-        public void Use_AnyNeverTakesSpecialPieces()
+        public void Use_AnyTakesSpecialPieces_OnlyAfterStandardOnes()
         {
-            Assert.That(Recipes.Use(Parts((null, 2)), Have(1, 0, 0, 5)), Is.Null, "a filter must never be used for parts");
+            // 2 any, from 1 straight and 5 filters: the straight first, then one filter
+            var used = Recipes.Use(Parts((null, 2)), Have(1, 0, 0, 5));
+            Assert.That(used, Is.Not.Null, "any piece counts as 'any'");
+            Assert.That(used[PipeType.Straight], Is.EqualTo(1));
+            Assert.That(used[PipeType.Filter], Is.EqualTo(1));
+            // 2 any, from 2 straights and 5 filters: no filter touched
+            used = Recipes.Use(Parts((null, 2)), Have(2, 0, 0, 5));
+            Assert.That(used.ContainsKey(PipeType.Filter), Is.False, "standard pieces go first");
         }
 
         [Test]

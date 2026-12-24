@@ -132,6 +132,14 @@ namespace UnderPressure.EditorTools
             Debug.Log("[UnderPressure] Craft Showcase: columns Factory, Bootleg, Handmade, Artisan.");
         }
 
+        /// <summary>Play mode: lay example PEX tubes, a leash in P1's hands and a coil (run again to rebuild them).</summary>
+        [MenuItem("Under Pressure/Debug/PEX Showcase")]
+        public static void PexShowcaseMenu()
+        {
+            if (!Application.isPlaying || Game.Board == null || Game.Config == null) { Debug.Log("[UnderPressure] PEX Showcase: enter Play mode first."); return; }
+            PexShowcase.Run();
+        }
+
         [MenuItem("Under Pressure/Reset Unlocks and Stats")]
         public static void ResetUnlocks()
         {

@@ -32,6 +32,7 @@ namespace UnderPressure
         {
             if (Craft != Craft.Factory || c == Craft.Factory) return;
             Craft = c;
+            if (Type == PipeType.Pex) return; // (PEX has no craft looks yet)
             PipeCraft.Apply(Model, Type, c, S, UnityEngine.Random.Range(0, int.MaxValue)); // each one rigged a bit differently
         }
 
@@ -45,6 +46,42 @@ namespace UnderPressure
         public OutletDisplay Display { get; private set; }
         /// <summary>Liquid goes in but never comes out (a drain or an outlet): it doesn't pass the connection on.</summary>
         public bool IsSink => Type == PipeType.Drain || Type == PipeType.Outlet;
+        /// <summary>The PEX side of a PEX tubing piece (null for every other piece).</summary>
+        public PexPiece PexPart { get; private set; }
+
+        /// <summary>A laid PEX tube's two ports (false if this isn't one).</summary>
+        public bool PexEnds(out GridBoard.Port a, out GridBoard.Port b)
+        {
+            a = pexA; b = pexB;
+            return Type == PipeType.Pex && pexTube != null;
+        }
+
+        GridBoard.Port pexA, pexB;
+        PexTube pexTube;
+
+        /// <summary>
+        /// PEX: the tube is laid between ports a and b (or taken up again, tube = null). The piece gets one channel along
+        /// the tube, a = the first end, its points in the piece's own space (the piece sits at a's tile, unrotated).
+        /// </summary>
+        public void SetPexLaid(GridBoard.Port a, GridBoard.Port b, PexTube tube)
+        {
+            pexA = a; pexB = b; pexTube = tube;
+            Model.channels.Clear();
+            Rotation = 0;
+            if (tube == null) return;
+            var world = tube.RopePath;
+            var pts = new Vector3[world.Count];
+            for (int i = 0; i < pts.Length; i++) pts[i] = transform.InverseTransformPoint(world[i]);
+            Model.channels.Add(new PipeChannel { a = a.edge, b = b.edge, points = pts, segments = new Renderer[0][] });
+            pexLength = tube.RopeLength;
+        }
+
+        float pexLength;
+
+        /// <summary>An arm runs from an edge into a hub (filter, merge, outlet, drain): both its ends are the same opening.
+        /// (Never a PEX tube, even one whose two fittings face the same way.)</summary>
+        public bool IsArmChannel(int ch) => Type != PipeType.Pex && Model.channels[ch].a == Model.channels[ch].b;
+
         /// <summary>Flat enough to walk straight over without climbing (crosses are a gentle hump; drains are a grate).</summary>
         public bool WalkOver => Type == PipeType.Cross || Type == PipeType.Drain;
         /// <summary>Can liquid come out of this opening into the next tile? (A merge only lets it out of its outlet.)</summary>
@@ -97,6 +134,11 @@ namespace UnderPressure
             p.Visual = Prims.Empty("Visual", go.transform, Vector3.zero).transform;
             p.Spring = p.Visual.gameObject.AddComponent<Springy>();
             p.Model = PipeBuilder.Build(type, p.Visual, S);
+            if (type == PipeType.Pex)
+            {
+                p.PexPart = go.AddComponent<PexPiece>();
+                p.PexPart.Init(p, p.Model.root, S);
+            }
             p.plateMat = p.Model.flanges.Count > 0 ? p.Model.flanges[0].sharedMaterial : p.Model.plate.sharedMaterial;
             p.Model.baseRoot.gameObject.SetActive(false); // the plate only comes out once it's installed
             if (type == PipeType.Outlet) p.Display = OutletDisplay.Create(p);
@@ -138,7 +180,12 @@ namespace UnderPressure
                     break;
                 case PieceState.Placed:
                     Body.isKinematic = true; gameObject.layer = Type == PipeType.Cross ? Layers.PlacedWalkable : Layers.PlacedPipes;
-                    if (Type == PipeType.Cross)
+                    if (Type == PipeType.Pex)
+                    {
+                        col.enabled = false; // a tube you step over: it never blocks anyone
+                        gameObject.layer = Layers.PlacedWalkable;
+                    }
+                    else if (Type == PipeType.Cross)
                     {
                         // crosses are walked over anyway: one box for the whole tile (loose pieces still land on it)
                         col.enabled = true;
@@ -308,6 +355,7 @@ namespace UnderPressure
 
         public int ChannelWithOpening(Dir world)
         {
+            if (Type == PipeType.Pex) return -1; // its ends are ports on the board, not openings of a tile
             for (int i = 0; i < Model.channels.Count; i++)
                 if (WorldA(i) == world || WorldB(i) == world) return i;
             return -1;
@@ -315,6 +363,7 @@ namespace UnderPressure
 
         public IEnumerable<Dir> WorldOpenings()
         {
+            if (Type == PipeType.Pex) yield break;
             for (int i = 0; i < Model.channels.Count; i++)
             {
                 yield return WorldA(i);
@@ -335,6 +384,11 @@ namespace UnderPressure
             var ch = Model.channels[index];
             ch.fill = Mathf.Clamp01(fill);
             ch.fromA = fromA;
+            if (Type == PipeType.Pex)
+            {
+                PexPart.SetFill(ch.fill, fromA, tinted ? gc : Mats.Liquid, tinted ? gg : Mats.LiquidGlow);
+                return;
+            }
             int n = ch.segments.Length;
             for (int j = 0; j < n; j++)
             {
@@ -358,6 +412,7 @@ namespace UnderPressure
         /// <summary>Length of a channel in world units, end to end.</summary>
         public float ChannelLength(int index)
         {
+            if (Type == PipeType.Pex) return pexLength;
             var pts = Model.channels[index].points;
             float len = 0f;
             for (int i = 0; i + 1 < pts.Length; i++)
@@ -372,6 +427,7 @@ namespace UnderPressure
         /// </summary>
         public void SetChannelPath(int index, float startDist, bool fromA)
         {
+            if (Type == PipeType.Pex) return; // (patterned liquids show plain in PEX for now)
             var ch = Model.channels[index];
             var pts = ch.points;
             int n = Mathf.Min(ch.segments.Length, pts.Length - 1);
@@ -402,6 +458,14 @@ namespace UnderPressure
         {
             var ch = Model.channels[index];
             ch.fill = Mathf.Clamp01(fromA + fromB);
+            if (Type == PipeType.Pex)
+            {
+                // the clear tube shows one liquid: whichever end has come further
+                bool a = fromA >= fromB;
+                var g = a ? gradeA : gradeB;
+                PexPart.SetFill(a ? fromA : fromB, a, g.Color, g.Glow);
+                return;
+            }
             int n = ch.segments.Length;
             for (int j = 0; j < n; j++)
             {
@@ -419,6 +483,7 @@ namespace UnderPressure
         /// </summary>
         public void BurstChannel(int index, float atFromA, LiquidGrade gradeA, LiquidGrade gradeB)
         {
+            if (Type == PipeType.Pex) { PexPart.Burst(ChannelPoint(index, atFromA, true), gradeA.Color, gradeB.Color); return; }
             var ch = Model.channels[index];
             int n = ch.segments.Length;
             // blow away the segment at the tear plus its nearer neighbour (one, at the very ends)
@@ -547,7 +612,19 @@ namespace UnderPressure
         public Vector3 ChannelPoint(int index, float fill, bool fromA)
         {
             var ch = Model.channels[index];
+            // a PEX tube's points are in the piece's own space (its model springs about; the tube doesn't)
+            if (Type == PipeType.Pex) return transform.TransformPoint(PipeBuilder.Eval(ch.points, fromA ? fill : 1f - fill));
             return Model.root.TransformPoint(PipeBuilder.Eval(ch.points, fromA ? fill : 1f - fill));
+        }
+
+        /// <summary>A channel's centreline in world space, a end first.</summary>
+        public Vector3[] ChannelWorld(int index)
+        {
+            var pts = Model.channels[index].points;
+            var w = new Vector3[pts.Length];
+            var t = Type == PipeType.Pex ? transform : Model.root;
+            for (int i = 0; i < pts.Length; i++) w[i] = t.TransformPoint(pts[i]);
+            return w;
         }
 
         public bool AnyLiquid()

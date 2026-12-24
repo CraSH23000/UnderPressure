@@ -126,7 +126,7 @@ namespace UnderPressure
             return l;
         }
 
-        /// <summary>A level that also takes pieces (null piece = any standard piece).</summary>
+        /// <summary>A level that also takes pieces (null piece = any piece).</summary>
         static ItemLevel Upgrade(ItemLevel row, params (PipeType? piece, int count)[] parts)
         {
             foreach (var (p, c) in parts) row.ingredients.Add(new RecipeIngredient { any = p == null, piece = p ?? PipeType.Straight, count = c });
@@ -230,6 +230,13 @@ namespace UnderPressure
                     description = "A drain grate for the floor. Any pipe that ends next to it, on any side, pours into it: that stream is gone, no spill. No pay either.",
                     chamber = -1, everyChamberFrom = 4, signText = "DRAIN", signColor = new Color(0.55f, 0.6f, 0.68f),
                     levels = { Row(250) },
+                },
+                new ItemDef
+                {
+                    id = Items.PexPiece, name = "PEX TUBING", active = false, consumable = true, icon = "item_pex",
+                    description = "A coil of clear, bendy tube. Clamp one end at a tile's edge, walk it out up to 3 tiles (it leashes you) and clamp the other: it runs over or under anything in between. Liquid crossing liquid is a loop.",
+                    chamber = -1, everyChamberFrom = 7, signText = "PEX", signColor = new Color(0.35f, 0.6f, 1f),
+                    levels = { Row(1200) },
                 },
                 // ---- workbench upgrades: applied to the bench, sold at the bench
                 new ItemDef

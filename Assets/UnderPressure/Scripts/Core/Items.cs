@@ -70,6 +70,7 @@ namespace UnderPressure
         public const string DrainPiece = "drain";
         public const string MergePiece = "merge";
         public const string OutletPiece = "outlet";
+        public const string PexPiece = "pex";
         public const string BenchSpeed = "benchspeed";
         public const string BenchInput = "benchinput";
         public const string BenchOutput = "benchoutput";

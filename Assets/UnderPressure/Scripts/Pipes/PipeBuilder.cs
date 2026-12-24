@@ -187,6 +187,7 @@ namespace UnderPressure
         {
             var m = new PipeModel { type = type, topHeight = TopHeight(type, S) };
             m.root = Prims.Empty("Model", parent, Vector3.zero).transform;
+            if (type == PipeType.Pex) return PexModel(m, S, overrideMat);
             float r = TubeRadius(S), h = TubeHeight(S);
 
             var body = overrideMat != null ? overrideMat : Mats.FillMat(0);
@@ -287,6 +288,28 @@ namespace UnderPressure
                 tangent.y = 0;
                 m.staples.Add(MakeStaple(m.root, p, tangent.normalized, r, h, staple));
             }
+            return m;
+        }
+
+        /// <summary>
+        /// PEX tubing as a piece: a coil (carried, on the belt, on a shelf). It has no channels until it's laid (see
+        /// PexPiece). With an override material (the placement ghost) it's one fitting on the north edge instead, which
+        /// the piece's rotation turns to the edge it'll clamp on.
+        /// </summary>
+        static PipeModel PexModel(PipeModel m, float S, Material overrideMat)
+        {
+            m.topHeight = 0.32f * S;
+            m.baseRoot = Prims.Empty("Base", m.root, Vector3.zero).transform; // nothing to deploy: a fitting brings its own plate
+            if (overrideMat != null)
+            {
+                var f = PexTube.FittingParts(m.root, S, overrideMat, false);
+                f.localPosition = new Vector3(0f, TubeHeight(S), S * 0.5f);
+                f.localRotation = Quaternion.LookRotation(Vector3.back);
+                return m;
+            }
+            var coil = PexTube.CoilModel(m.root, S);
+            coil.transform.localPosition = Vector3.up * 0.12f * S;
+            m.flanges.AddRange(coil.Brass);
             return m;
         }
 

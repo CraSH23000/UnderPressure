@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace UnderPressure
 {
-    public enum PipeType { Straight, Corner, Cross, Filter, Drain, Merge, Outlet } // add new types at the end (saved as numbers)
+    public enum PipeType { Straight, Corner, Cross, Filter, Drain, Merge, Outlet, Pex } // add new types at the end (saved as numbers)
 
     /// <summary>
     /// A liquid. Chamber liquids are chosen per chamber (the last entry whose fromChamber has been reached); entries
@@ -79,6 +79,18 @@ namespace UnderPressure
         public int flowSpeedDefault = 2;
         [Tooltip("The leak warning (klaxon, LEAK IN n! on the spout, the alarm music if the riser is off) kicks in when the liquid is less than this many seconds from spilling, at the current flow speed. (The tension riser starts earlier, see musicRiserSeconds.)")]
         public float panicSeconds = 8f;
+
+        [Header("PEX tubing")]
+        [Tooltip("Seconds for liquid to travel one tile of distance along a PEX tube (fitting to fitting, straight-line), at 1× flow. The thin tube holds little, so it fills fast: a shortcut that spends your spill buffer.")]
+        public float pexSecondsPerTile = 1f;
+        [Tooltip("How far (in tiles, fitting to fitting) a PEX tube reaches before upgrades. Holding the free end, you can't walk further than this from the first fitting.")]
+        public float pexReachTiles = 3f;
+        [Tooltip("How much longer than the straight line a laid tube is, so it can sag and curve instead of running taut (1.1 = 10% slack).")]
+        public float pexSlack = 1.12f;
+        [Tooltip("How stiff the tube is (0–1): higher keeps smooth, wide curves; lower lets it droop and kink like a garden hose.")]
+        [Range(0.05f, 0.9f)] public float pexStiffness = 0.45f;
+        [Tooltip("How strongly the tube keeps the curl it had on the coil (0 = none, it lies in plain arcs).")]
+        [Range(0f, 1f)] public float pexCoilMemory = 0.5f;
 
         [Header("Money & bonuses")]
         public int moneyPerPiece = 10;

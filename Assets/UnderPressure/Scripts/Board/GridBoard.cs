@@ -21,6 +21,25 @@ namespace UnderPressure
 
         PipePiece[,] cells;
 
+        /// <summary>One end of a PEX tube: the fitting sits in 'cell', along its 'edge', and acts as an open end facing
+        /// the neighbouring tile across that edge.</summary>
+        public struct Port : System.IEquatable<Port>
+        {
+            public Vector2Int cell;
+            public Dir edge;
+            public Port(Vector2Int c, Dir e) { cell = c; edge = e; }
+            /// <summary>The tile this end faces (where liquid comes from or goes to).</summary>
+            public Vector2Int Facing => cell + DirUtil.Offset(edge);
+            public bool Equals(Port o) => cell == o.cell && edge == o.edge;
+            public override bool Equals(object o) => o is Port p && Equals(p);
+            public override int GetHashCode() => cell.GetHashCode() * 4 + (int)edge;
+            public override string ToString() => $"{cell}{edge}";
+        }
+
+        // PEX tubes aren't in the cells: they're registered by their two edge ports (a half-laid tube reserves its first one)
+        readonly List<PipePiece> pex = new List<PipePiece>();
+        readonly Dictionary<Port, PipePiece> ports = new Dictionary<Port, PipePiece>();
+
         public struct Delta
         {
             public List<PipePiece> newlyConnected;    // ordered by distance from the spout
@@ -140,6 +159,126 @@ namespace UnderPressure
                 if (cells[x, y] != null) yield return cells[x, y];
         }
 
+        /// <summary>Every installed piece: the tiles' pieces and the laid PEX tubes.</summary>
+        public IEnumerable<PipePiece> AllPieces()
+        {
+            foreach (var p in AllPlaced()) yield return p;
+            foreach (var p in pex) if (p != null) yield return p;
+        }
+
+        // ------------------------------------------------------------------ PEX ports
+
+        public IReadOnlyList<PipePiece> Pex => pex;
+
+        /// <summary>The PEX tube with an end (laid or half-laid) at this port, or null.</summary>
+        public PipePiece PexAt(Port port) => ports.TryGetValue(port, out var p) && p != null ? p : null;
+        public PipePiece PexAt(Vector2Int c, Dir e) => PexAt(new Port(c, e));
+
+        /// <summary>Every PEX end (laid or half-laid) in this cell.</summary>
+        public IEnumerable<(Port port, PipePiece tube)> PortsIn(Vector2Int c)
+        {
+            foreach (var d in DirUtil.All)
+            {
+                var t = PexAt(c, d);
+                if (t != null) yield return (new Port(c, d), t);
+            }
+        }
+
+        /// <summary>
+        /// Can a PEX fitting go here? The tile must be on the board (not the spout), the edge free (no other fitting,
+        /// and the tile's pipe doesn't open onto it), and the tile it faces on the board (or the spout).
+        /// </summary>
+        public bool PortFree(Port port)
+        {
+            if (!InBounds(port.cell) || IsSpout(port.cell) || ports.ContainsKey(port)) return false;
+            var here = Get(port.cell);
+            if (here != null && here.HasOpening(port.edge)) return false;
+            var f = port.Facing;
+            return InBounds(f) || IsSpout(f);
+        }
+
+        /// <summary>Would this piece, placed in cell c, open onto a PEX fitting's edge there? (Not allowed.)</summary>
+        public bool OpensOntoFitting(PipePiece piece, Vector2Int c)
+        {
+            foreach (var o in piece.WorldOpenings()) if (ports.ContainsKey(new Port(c, o))) return true;
+            return false;
+        }
+
+        /// <summary>A half-laid tube's first fitting holds its port (nothing else can go there).</summary>
+        public void Reserve(Port port, PipePiece p) => ports[port] = p;
+        public void Unreserve(Port port, PipePiece p) { if (PexAt(port) == p) ports.Remove(port); }
+
+        public void PlacePex(PipePiece p, Port a, Port b)
+        {
+            if (!pex.Contains(p)) pex.Add(p);
+            ports[a] = p;
+            ports[b] = p;
+            p.SetCell(a.cell);
+        }
+
+        /// <summary>Take a PEX tube off the board (laid or half-laid): its ports are free again.</summary>
+        public void RemovePex(PipePiece p)
+        {
+            pex.Remove(p);
+            var gone = new List<Port>();
+            foreach (var kv in ports) if (kv.Value == p) gone.Add(kv.Key);
+            foreach (var k in gone) ports.Remove(k);
+        }
+
+        /// <summary>
+        /// What takes liquid coming into cell n from side 'from' (the edge it crosses): a laid PEX tube's fitting on that
+        /// edge, or the cell's pipe by its opening there. 'atA' = it goes in at the channel's a end (always, for an arm
+        /// into a hub); 'accepts' = it can come in that way (a merge's outlet is one-way). False if nothing's there.
+        /// </summary>
+        public bool Entry(Vector2Int n, Dir from, out PipePiece p, out int ch, out bool atA, out bool accepts)
+        {
+            p = null; ch = -1; atA = false; accepts = false;
+            if (!InBounds(n) || IsSpout(n)) return false;
+            var tube = PexAt(n, from);
+            if (tube != null && tube.State == PieceState.Placed && tube.PexEnds(out var a, out _))
+            {
+                p = tube; ch = 0; atA = a.cell == n && a.edge == from; accepts = true;
+                return true;
+            }
+            var q = Get(n);
+            if (q == null || q.State != PieceState.Placed) return false;
+            int c = q.ChannelWithOpening(from);
+            if (c < 0) return false;
+            p = q; ch = c;
+            atA = q.IsArmChannel(c) || q.WorldA(c) == from;
+            accepts = q.Accepts(from);
+            return true;
+        }
+
+        /// <summary>Where liquid travelling through this channel leaves it: the cell it leaves from and the way out.</summary>
+        public (Vector2Int cell, Dir dir) ExitOf(PipePiece p, int ch, bool fromA)
+        {
+            if (p.Type == PipeType.Pex && p.PexEnds(out var a, out var b))
+                return fromA ? (b.cell, b.edge) : (a.cell, a.edge);
+            return (p.Cell, fromA ? p.WorldB(ch) : p.WorldA(ch));
+        }
+
+        /// <summary>The places liquid can leave this piece into a neighbour, each as (cell, way out).</summary>
+        IEnumerable<(Vector2Int cell, Dir dir)> Outlets(PipePiece p)
+        {
+            if (p.Type == PipeType.Pex)
+            {
+                if (p.PexEnds(out var a, out var b)) { yield return (a.cell, a.edge); yield return (b.cell, b.edge); } // both ways
+                yield break;
+            }
+            foreach (var o in p.WorldOpenings()) if (p.Feeds(o)) yield return (p.Cell, o);
+        }
+
+        /// <summary>Is this pipe's opening 'o' joined to something (a neighbouring pipe, a laid PEX fitting, the spout)?</summary>
+        public bool JoinedAt(PipePiece p, Dir o)
+        {
+            var n = p.Cell + DirUtil.Offset(o);
+            if (IsSpout(n)) return Spout.Out == DirUtil.Opposite(o) && p.Accepts(o);
+            var tube = PexAt(n, DirUtil.Opposite(o));
+            if (tube != null && tube.State == PieceState.Placed) return p.Type != PipeType.Drain && (p.Feeds(o) || p.Accepts(o));
+            return PipePiece.Joins(p, o, Get(n)); // (nothing clamps onto a drain)
+        }
+
         // ------------------------------------------------------------------ connectivity
 
         /// <summary>Which placed pieces are structurally connected to the spout (latched), and which just changed.</summary>
@@ -151,15 +290,13 @@ namespace UnderPressure
             while (queue.Count > 0)
             {
                 var (cell, from, d) = queue.Dequeue();
-                var p = Get(cell);
-                if (p == null || depth.ContainsKey(p) || !p.Accepts(from)) continue; // (a merge's outlet doesn't take liquid in)
+                if (!Entry(cell, from, out var p, out _, out _, out bool accepts) || depth.ContainsKey(p) || !accepts) continue; // (a merge's outlet doesn't take liquid in)
                 depth[p] = d;
-                foreach (var o in p.WorldOpenings())
-                    if (p.Feeds(o)) queue.Enqueue((cell + DirUtil.Offset(o), DirUtil.Opposite(o), d + 1));
+                foreach (var (oc, o) in Outlets(p)) queue.Enqueue((oc + DirUtil.Offset(o), DirUtil.Opposite(o), d + 1));
             }
 
             var delta = new Delta { newlyConnected = new List<PipePiece>(), newlyDisconnected = new List<PipePiece>() };
-            foreach (var p in AllPlaced())
+            foreach (var p in AllPieces())
             {
                 bool now = depth.ContainsKey(p);
                 if (now && !p.Connected) delta.newlyConnected.Add(p);
@@ -167,25 +304,17 @@ namespace UnderPressure
             }
             delta.newlyConnected.Sort((x, y) => depth[x].CompareTo(depth[y]));
 
-            foreach (var p in AllPlaced())
+            foreach (var p in AllPieces())
             {
                 var joined = new HashSet<Dir>();
                 foreach (var o in p.WorldOpenings())
-                {
-                    var n = p.Cell + DirUtil.Offset(o);
-                    if (IsSpout(n) && Spout.Out == DirUtil.Opposite(o)) { if (p.Accepts(o)) joined.Add(o); }
-                    else
-                    {
-                        var np = Get(n);
-                        if (PipePiece.Joins(p, o, np)) joined.Add(o); // (nothing clamps onto a drain)
-                    }
-                }
+                    if (JoinedAt(p, o)) joined.Add(o);
                 int rank = delta.newlyConnected.IndexOf(p);
                 float delay = baseDelay + (rank > 0 ? rank * 0.08f : 0f);
                 p.ApplyConnection(depth.ContainsKey(p), joined, delay, animate);
             }
 
-            var first = Get(Spout.Cell + DirUtil.Offset(Spout.Out));
+            Entry(Spout.Cell + DirUtil.Offset(Spout.Out), DirUtil.Opposite(Spout.Out), out var first, out _, out _, out _);
             Spout.SetClamp(first != null && depth.ContainsKey(first), animate);
             return delta;
         }

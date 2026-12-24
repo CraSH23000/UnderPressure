@@ -64,7 +64,23 @@ namespace UnderPressure
             public Springy spring;
             public ParticleSystem trail;
             public bool spilled;            // leaked this frame; the round ends once every stream has had its step
+            public List<Crossing> crossings; // where this channel crosses another (PEX over or under a pipe), in flow order
+            public int nextCrossing;
         }
+
+        /// <summary>A point where this channel crosses another one (a PEX tube over or under a pipe, or another PEX):
+        /// 't' along this channel in the direction the liquid is going, 'otherT' along the other from its a end.</summary>
+        public struct Crossing
+        {
+            public float t, otherT;
+            public PipePiece other;
+            public int otherCh;
+            public string key;
+        }
+
+        /// <summary>The step at which liquid first passed each crossing (a loop opens there, and closes when liquid
+        /// crosses that liquid).</summary>
+        readonly Dictionary<string, int> crossingOpen = new Dictionary<string, int>();
 
         /// <summary>Leaks found while stepping the streams this frame (every stream gets its step, so streams that reach
         /// their open ends at the same moment all spill).</summary>
@@ -87,6 +103,7 @@ namespace UnderPressure
 
         /// <summary>Seconds a channel of this piece takes to fill at 1× flow (filters are slower).</summary>
         float SecondsFor(PipePiece p) => Mathf.Max(0.01f, p == null ? cfg.secondsPerPiece
+            : p.Type == PipeType.Pex ? cfg.pexSecondsPerTile * (p.PexPart != null ? p.PexPart.DistanceTiles : 1f)
             : p.Type == PipeType.Filter ? cfg.filterSecondsPerPiece : p.Type == PipeType.Drain ? cfg.drainSecondsPerPiece
             : p.Type == PipeType.Merge ? cfg.mergeSecondsPerPiece : p.Type == PipeType.Outlet ? cfg.outletSecondsPerPiece : cfg.secondsPerPiece);
 
@@ -240,6 +257,7 @@ namespace UnderPressure
             mergeOut.Clear();
             pendingSpills.Clear();
             LastBurstFilter = false;
+            crossingOpen.Clear();
             var f = NewFront(LiquidGrade.Source, board.Spout.PointAt(0f));
             f.spout = true;
             f.t = 0f;
@@ -312,6 +330,8 @@ namespace UnderPressure
             }
             f.piece.SetChannelFill(f.channel, Mathf.Min(f.t, 1f), f.fromA, f.grade);
             MoveFront(f, f.piece.ChannelPoint(f.channel, Mathf.Min(f.t, 1f), f.fromA), dt);
+
+            PassCrossings(f);
 
             if (f.loopPending && f.t >= 0.5f)
             {
@@ -442,7 +462,7 @@ namespace UnderPressure
         Route SlimeRoute(out PipePiece target, out int targetCh)
         {
             target = null; targetCh = -1;
-            var start = Enter(board.Get(board.Spout.Cell + DirUtil.Offset(board.Spout.Out)), DirUtil.Opposite(board.Spout.Out));
+            var start = Enter(board.Spout.Cell + DirUtil.Offset(board.Spout.Out), DirUtil.Opposite(board.Spout.Out));
             if (start == null) return null;
             var prev = new Dictionary<(PipePiece, int, int), (PipePiece, int, int)?> { [start.Value] = null };
             var q = new Queue<(PipePiece p, int ch, int mode)>();
@@ -460,8 +480,8 @@ namespace UnderPressure
                 }
                 else
                 {
-                    Dir exit = s.mode == 0 ? s.p.WorldB(s.ch) : s.p.WorldA(s.ch); // (mode 3: an arm's edge is its 'a')
-                    var e = Enter(board.Get(s.p.Cell + DirUtil.Offset(exit)), DirUtil.Opposite(exit));
+                    var (ec, exit) = board.ExitOf(s.p, s.ch, s.mode == 0); // (mode 3: out of an arm, by its edge, its 'a')
+                    var e = Enter(ec + DirUtil.Offset(exit), DirUtil.Opposite(exit));
                     if (e != null) next.Add(e.Value);
                 }
                 foreach (var n in next)
@@ -488,14 +508,12 @@ namespace UnderPressure
 
         /// <summary>The slime's step into a neighbour by its opening 'from': only through channels with liquid in them
         /// (not down drains).</summary>
-        static (PipePiece, int, int)? Enter(PipePiece p, Dir from)
+        (PipePiece, int, int)? Enter(Vector2Int n, Dir from)
         {
-            if (p == null || p.State != PieceState.Placed || p.Type == PipeType.Drain) return null;
-            int ch = p.ChannelWithOpening(from);
-            if (ch < 0 || p.Model.channels[ch].fill <= 0f) return null;
-            var c = p.Model.channels[ch];
-            if (c.a == c.b) return (p, ch, 2);
-            return (p, ch, p.WorldA(ch) == from ? 0 : 1);
+            if (!board.Entry(n, from, out var p, out int ch, out bool atA, out _) || p.Type == PipeType.Drain) return null;
+            if (p.Model.channels[ch].fill <= 0f) return null;
+            if (p.IsArmChannel(ch)) return (p, ch, 2);
+            return (p, ch, atA ? 0 : 1);
         }
 
         /// <summary>Nothing is flowing any more and nothing spilled (everything went down drains or mixed away).</summary>
@@ -570,7 +588,7 @@ namespace UnderPressure
             Sfx.Play(Sfx.I != null ? Sfx.I.bloop : null, 0.7f, 0.9f);
         }
 
-        static bool IsArm(PipePiece p, int ch) => p.Model.channels[ch].a == p.Model.channels[ch].b;
+        static bool IsArm(PipePiece p, int ch) => p.IsArmChannel(ch);
 
         /// <summary>Move every mix boundary along, recoloring the pipes behind it.</summary>
         void StepWaves(float dt)
@@ -643,16 +661,13 @@ namespace UnderPressure
                 }
                 return;
             }
-            Dir exit = w.fromA ? p.WorldB(w.ch) : p.WorldA(w.ch);
-            var n2 = p.Cell + DirUtil.Offset(exit);
-            var np = board.IsSpout(n2) ? null : board.Get(n2);
-            int ch2 = np != null && np.State == PieceState.Placed ? np.ChannelWithOpening(DirUtil.Opposite(exit)) : -1;
-            if (ch2 < 0 || np.Model.channels[ch2].fill <= 0f) { waves.Remove(w); return; }
+            var (ec, exit) = board.ExitOf(p, w.ch, w.fromA);
+            if (!board.Entry(ec + DirUtil.Offset(exit), DirUtil.Opposite(exit), out var np, out int ch2, out bool atA, out _) || np.Model.channels[ch2].fill <= 0f) { waves.Remove(w); return; }
             w.piece = np;
             w.ch = ch2;
             w.t = 0f;
             w.armIn = IsArm(np, ch2);
-            w.fromA = w.armIn || np.WorldA(ch2) == DirUtil.Opposite(exit);
+            w.fromA = w.armIn || atA;
         }
 
         /// <summary>A stream changes liquid (a merge mixed something into it): its front blob takes the new color.</summary>
@@ -730,9 +745,9 @@ namespace UnderPressure
         void Advance(Front f, Vector2Int from, Dir dir)
         {
             var n = from + DirUtil.Offset(dir);
-            var p = board.Get(n);
-            int ch = p != null && p.State == PieceState.Placed ? p.ChannelWithOpening(DirUtil.Opposite(dir)) : -1;
-            if (ch >= 0 && !board.IsSpout(n) && p.Accepts(DirUtil.Opposite(dir)))
+            bool found = board.Entry(n, DirUtil.Opposite(dir), out var p, out int ch, out bool atA, out bool accepts);
+            if (!found) ch = -1;
+            if (found && accepts)
             {
                 // another stream is coming the other way through this channel: go in and meet it
                 var other = fronts.Find(o => o != f && !o.spout && o.partner == null && o.piece == p && o.channel == ch);
@@ -742,17 +757,17 @@ namespace UnderPressure
                     BurstFilter(p, f.grade, other != null ? other.grade : f.grade);
                     return;
                 }
-                if (other != null) { Converge(f, other, p, ch, n, dir); return; }
+                if (other != null) { Converge(f, other, p, ch, atA); return; }
             }
             // (pushing into a merge piece's outlet spills: it's one-way)
-            if (ch < 0 || board.IsSpout(n) || !p.Accepts(DirUtil.Opposite(dir)) || p.Model.channels[ch].fill > 0f)
+            if (!found || !accepts || p.Model.channels[ch].fill > 0f)
             {
                 Spill(f, from, dir);
                 return;
             }
 
             f.loopPending = false;
-            bool loops = p.Type != PipeType.Filter && p.Type != PipeType.Merge && !p.IsSink; // only real crossings make loops
+            bool loops = p.Type != PipeType.Filter && p.Type != PipeType.Merge && p.Type != PipeType.Pex && !p.IsSink; // only real crossings make loops (PEX: see Crossings)
             if (loops)
                 for (int i = 0; i < p.Model.channels.Count; i++)
                     if (i != ch && p.Model.channels[i].Full) f.loopPending = true;
@@ -767,13 +782,82 @@ namespace UnderPressure
             f.drainIn = p.Type == PipeType.Drain;
             f.mergeIn = p.Type == PipeType.Merge;
             f.outletIn = p.Type == PipeType.Outlet;
-            f.fromA = f.filterIn || f.drainIn || f.mergeIn || f.outletIn || p.WorldA(ch) == DirUtil.Opposite(dir);
-            f.exitDir = f.mergeIn ? p.MergeOutletWorld : f.fromA ? p.WorldB(ch) : p.WorldA(ch);
+            f.fromA = f.filterIn || f.drainIn || f.mergeIn || f.outletIn || atA;
+            if (f.mergeIn) f.exitDir = p.MergeOutletWorld;
+            else (f.cell, f.exitDir) = board.ExitOf(p, ch, f.fromA); // (a PEX tube leaves from its other end's tile)
+            f.crossings = Crossings(p, ch, f.fromA);
+            f.nextCrossing = 0;
             SetPath(f);
             p.FlowLocked = true;
             phase = Phase.Piece;
             f.t = 0f;
             f.spring.Squash(0.4f);
+        }
+
+        // ------------------------------------------------------------------ crossings (PEX over and under pipes)
+
+        /// <summary>
+        /// Where this channel crosses another, seen from above: a PEX tube against every pipe channel and every other
+        /// PEX tube, a pipe channel against every PEX tube. In flow order ('fromA' = the liquid goes a to b).
+        /// </summary>
+        List<Crossing> Crossings(PipePiece p, int ch, bool fromA)
+        {
+            if (board.Pex.Count == 0) return null;
+            if (p.Type == PipeType.Drain) return null;
+            var mine = p.ChannelWorld(ch);
+            List<Crossing> list = null;
+            void Against(PipePiece q)
+            {
+                if (q == null || q == p || q.Type == PipeType.Drain || q.State != PieceState.Placed) return;
+                for (int qc = 0; qc < q.Model.channels.Count; qc++)
+                    foreach (var (s, u) in PexGeometry.Intersections(mine, q.ChannelWorld(qc)))
+                    {
+                        list ??= new List<Crossing>();
+                        list.Add(new Crossing { t = fromA ? s : 1f - s, otherT = u, other = q, otherCh = qc, key = CrossKey(p, ch, s, q, qc, u) });
+                    }
+            }
+            foreach (var t in board.Pex) Against(t);
+            if (p.Type == PipeType.Pex) foreach (var q in board.AllPlaced()) Against(q);
+            list?.Sort((x, y) => x.t.CompareTo(y.t));
+            return list;
+        }
+
+        static string CrossKey(PipePiece p, int pc, float pt, PipePiece q, int qc, float qt)
+        {
+            string a = $"{p.GetEntityId()}:{pc}:{Mathf.RoundToInt(pt * 50f)}", b = $"{q.GetEntityId()}:{qc}:{Mathf.RoundToInt(qt * 50f)}";
+            return string.CompareOrdinal(a, b) < 0 ? a + "|" + b : b + "|" + a;
+        }
+
+        /// <summary>Is there liquid at 't' (from its a end) along this channel?</summary>
+        static bool WetAt(PipeChannel c, float t)
+        {
+            if (c.fill <= 0f) return false;
+            if (c.Full) return true;
+            return c.fromA ? t <= c.fill : t >= 1f - c.fill;
+        }
+
+        /// <summary>
+        /// The front reached crossings on its way: liquid crossing liquid is a loop (paid like a cross's, and nested by
+        /// when each one opened); crossing a dry pipe opens one, for whichever stream crosses it later.
+        /// </summary>
+        void PassCrossings(Front f)
+        {
+            if (f.crossings == null) return;
+            while (f.nextCrossing < f.crossings.Count && f.crossings[f.nextCrossing].t <= f.t)
+            {
+                var c = f.crossings[f.nextCrossing++];
+                if (c.other == null || c.otherCh >= c.other.Model.channels.Count) continue;
+                if (WetAt(c.other.Model.channels[c.otherCh], c.otherT))
+                {
+                    int open = crossingOpen.TryGetValue(c.key, out int o) ? o : step;
+                    int nested = 0;
+                    foreach (var l in closedLoops) if (l.open > open) nested++;
+                    closedLoops.Add((open, step));
+                    // the pipe underneath takes the cheer (a PEX tube's own position is its first fitting's tile)
+                    LoopCompleted?.Invoke(c.other.Type == PipeType.Pex && f.piece.Type != PipeType.Pex ? f.piece : c.other, nested);
+                }
+                else if (!crossingOpen.ContainsKey(c.key)) crossingOpen[c.key] = step;
+            }
         }
 
         /// <summary>Patterned liquids: tell the channel how far along the flow it is, so the bands travel with it.</summary>
@@ -783,20 +867,20 @@ namespace UnderPressure
         }
 
         /// <summary>A stream entering a channel another stream is already filling from the other end.</summary>
-        void Converge(Front f, Front other, PipePiece p, int ch, Vector2Int n, Dir dir)
+        void Converge(Front f, Front other, PipePiece p, int ch, bool atA)
         {
             step++;
             if (f.piece != null) f.dist += f.piece.ChannelLength(f.channel);
             f.piece = p;
             f.channel = ch;
-            f.cell = n;
             f.filterIn = false;
             f.drainIn = false;
             f.mergeIn = false;
             f.outletIn = false;
             f.loopPending = false;
-            f.fromA = p.WorldA(ch) == DirUtil.Opposite(dir); // a filter arm's 'a' end is its edge
-            f.exitDir = f.fromA ? p.WorldB(ch) : p.WorldA(ch);
+            f.fromA = atA; // a filter arm's 'a' end is its edge
+            (f.cell, f.exitDir) = board.ExitOf(p, ch, f.fromA);
+            f.crossings = null;
             f.partner = other;
             other.partner = f;
             p.FlowLocked = true;
@@ -928,9 +1012,8 @@ namespace UnderPressure
         void StepWalker(Walker w, Dictionary<(PipePiece, int), Walker> claims)
         {
             var n = w.cell + DirUtil.Offset(w.dir);
-            var p = board.IsSpout(n) ? null : board.Get(n);
-            int ch = p != null && p.State == PieceState.Placed ? p.ChannelWithOpening(DirUtil.Opposite(w.dir)) : -1;
-            if (ch < 0 || p.Model.channels[ch].fill > 0f || !p.Accepts(DirUtil.Opposite(w.dir))) { w.done = true; return; } // it would leak here
+            if (!board.Entry(n, DirUtil.Opposite(w.dir), out var p, out int ch, out bool atA, out bool accepts)
+                || p.Model.channels[ch].fill > 0f || !accepts) { w.done = true; return; } // it would leak here
             if (claims.TryGetValue((p, ch), out var owner)) { Collide(w, owner, p, ch); return; }
             claims[(p, ch)] = w;
             if (p.IsSink) { w.done = true; w.count = float.MaxValue; return; } // it ends in a drain or an outlet: this stream never leaks
@@ -950,8 +1033,7 @@ namespace UnderPressure
             w.cell = n;
             w.count += Weight(p);
             if (p.Type == PipeType.Filter) { w.splitNext = true; return; }
-            bool a = p.WorldA(ch) == DirUtil.Opposite(w.dir);
-            w.dir = a ? p.WorldB(ch) : p.WorldA(ch);
+            (w.cell, w.dir) = board.ExitOf(p, ch, atA);
         }
 
         /// <summary>A walker at a filter's canister carries on down both outlets (each outlet arm counts its own fill time).</summary>
@@ -975,11 +1057,7 @@ namespace UnderPressure
         bool NextValid(Vector2Int from, Dir dir)
         {
             var n = from + DirUtil.Offset(dir);
-            if (board.IsSpout(n)) return false;
-            var p = board.Get(n);
-            if (p == null || p.State != PieceState.Placed) return false;
-            int ch = p.ChannelWithOpening(DirUtil.Opposite(dir));
-            return ch >= 0 && p.Model.channels[ch].fill <= 0f && p.Accepts(DirUtil.Opposite(dir));
+            return board.Entry(n, DirUtil.Opposite(dir), out var p, out int ch, out _, out bool accepts) && accepts && p.Model.channels[ch].fill <= 0f;
         }
 
         /// <summary>Red pulsing blob at the exit when the liquid is about to spill — tension!</summary>

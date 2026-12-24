@@ -567,3 +567,24 @@ MonoBehaviour:
       stats:
       - key: auto mix
         value: 1
+  - id: pex
+    name: PEX TUBING
+    description: 'A coil of clear, bendy tube. Clamp one end at a tile''s edge, walk it out up to 3 tiles (it leashes you) and clamp the other: it runs over or under anything in between. Liquid crossing liquid is a loop.'
+    effect: 
+    active: 0
+    passiveLabel: 
+    hasCharges: 0
+    icon: item_pex
+    chamber: -1
+    everyChamberFrom: 7
+    consumable: 1
+    requires: 
+    workbench: 0
+    refillPrice: 0
+    signText: PEX
+    signColor: {r: 0.35, g: 0.6, b: 1, a: 1}
+    levels:
+    - label: 
+      price: 1200
+      ingredients: []
+      stats: []

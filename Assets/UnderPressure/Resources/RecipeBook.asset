@@ -106,3 +106,16 @@ MonoBehaviour:
     foundFromChamber: 1
     blueprintPrice: 600
     soldAt: 0
+  - id: basic_pex
+    name: PEX (AMA ZING! BASICS)
+    output: 7
+    ingredients:
+    - any: 1
+      piece: 0
+      count: 4
+    buildSeconds: 10
+    craft: 1
+    known: 0
+    foundFromChamber: 7
+    blueprintPrice: 4500
+    soldAt: 0

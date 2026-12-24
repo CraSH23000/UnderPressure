@@ -10,9 +10,13 @@ namespace UnderPressure
     public class PlayerController : MonoBehaviour
     {
         enum Mode { Walk, Vault, ClimbUp, Crawl, ClimbDown }
-        enum Act { None, TakeFromBelt, PickLoose, Steal, Place, Unscrew, Swap, Drop, PutOnBelt, Valve, Lever, Blocked, Closet, Vending, Bench, AmaZing }
+        enum Act { None, TakeFromBelt, PickLoose, Steal, Place, Unscrew, Swap, Drop, PutOnBelt, Valve, Lever, Blocked, Closet, Vending, Bench, AmaZing, PexClamp, PexUnclip, PexTakeEnd }
 
         public PipePiece Held { get; private set; }
+        /// <summary>The PEX run whose first end (the fitting, not the coil) is in this critter's hands, or null.</summary>
+        public PexPiece PexEnd { get; private set; }
+        GridBoard.Port actPort;
+        PexPiece actPex;
 
         public class PlayerStats { public int pipesPlaced, unscrewed, steals, robbed, drops, jumps; }
         public readonly PlayerStats Stats = new PlayerStats();
@@ -37,6 +41,7 @@ namespace UnderPressure
         Mode mode = Mode.Walk;
         Vector3 vel;
         Vector3 facing = Vector3.right;
+        public Vector3 Facing => facing;
         float height;
 
         // scripted moves (vault / climb up / climb down)
@@ -123,6 +128,7 @@ namespace UnderPressure
         void PackButton()
         {
             if (pack == null) return;
+            if (PexEnd != null) { Nope(); return; } // hands full of tube
             if (Held != null)
             {
                 CancelHold();
@@ -156,6 +162,7 @@ namespace UnderPressure
         {
             if (p == null) return;
             CancelHold();
+            ReleasePexEnd();
             if (Held != null) DropHeld();
             PickUp(p);
         }
@@ -206,6 +213,7 @@ namespace UnderPressure
         /// <summary>This player left the game (pause menu): drop what's in hand, poof, and go.</summary>
         public void Leave()
         {
+            ReleasePexEnd();
             if (Held != null) DropHeld();
             Fx.Puff(Pos + Vector3.up * 0.5f, Color.white, 1.2f);
             Fx.Confetti(Pos + Vector3.up, 16, 4f);
@@ -220,6 +228,7 @@ namespace UnderPressure
             if (lure != null) Destroy(lure.gameObject);
             if (closet != null) closet.Release(this, false);
             if (invPanel != null) Destroy(invPanel.gameObject);
+            PexEnd = null; // (the run notices its end's holder is gone and winds back)
             input?.Dispose();
             if (highlighted != null) highlighted.SetHighlight(this, false);
         }
@@ -297,6 +306,7 @@ namespace UnderPressure
                 else ScriptedMotion(dt);
                 UpdateJump(dt);
             }
+            ApplyLeash();
 
             // between chambers it's "off the clock": everything still works (nothing scores), except the speed controls
             if (over && valveActive && !onLever) ExitValve();
@@ -360,7 +370,7 @@ namespace UnderPressure
                 if (sprintDustTimer <= 0f) { sprintDustTimer = 0.12f; Fx.Puff(Pos - facing * 0.3f + Vector3.up * 0.08f, Color.Lerp(Theme.Floor, Color.white, 0.4f), 0.14f); }
             }
             rig.Tick(dt, facing, flat.magnitude / cfg.walkSpeed, height + jumpH,
-                mode == Mode.Crawl || mode == Mode.ClimbUp, Held != null, holdPiece != null || valveActive,
+                mode == Mode.Crawl || mode == Mode.ClimbUp, Held != null || PexEnd != null, holdPiece != null || valveActive,
                 mode == Mode.Vault ? modeT : -1f);
         }
 
@@ -401,7 +411,8 @@ namespace UnderPressure
             if (mode == Mode.Walk && InsidePipe()) NudgeOutOf(board.WorldToCell(Pos)); // gave up halfway (e.g. a wall): pop out
         }
 
-        Vector3 HoldPoint() => Pos + facing * (IsGhost ? 0.35f : rig.HoldReach) + Vector3.up * (rig.HoldHeight + height + jumpH);
+        /// <summary>Where a carried piece floats: in front of the critter at chest height.</summary>
+        public Vector3 HoldPoint() => Pos + facing * (IsGhost ? 0.35f : rig.HoldReach) + Vector3.up * (rig.HoldHeight + height + jumpH);
 
         // ================================================================== the ghost (mouse player)
 
@@ -912,6 +923,115 @@ namespace UnderPressure
         bool InWalkArea(Vector3 p) =>
             p.x > walkArea.xMin + 0.35f && p.x < walkArea.xMax - 0.35f && p.z > walkArea.yMin + 0.35f && p.z < walkArea.yMax - 0.35f;
 
+        // ================================================================== PEX
+
+        /// <summary>The run this critter is tied into (holding its coil, or its first end), if any.</summary>
+        PexPiece MyRun => PexEnd != null ? PexEnd : Held != null && Held.PexPart != null && Held.PexPart.Current == PexPiece.Stage.Run ? Held.PexPart : null;
+
+        /// <summary>The leash: holding either end of a half-laid tube, you can't get further than its reach from the other.</summary>
+        void ApplyLeash()
+        {
+            var run = MyRun;
+            if (run == null || !run.LeashAnchor(this, out Vector3 anchor)) return;
+            float reach = Mathf.Max(0.5f, run.ReachWorld - (run.CoilHolder == this ? rig.HoldReach : 0f));
+            Vector3 kept = PexTube.ClampToLeash(anchor, Pos, reach);
+            Vector3 d = kept - Pos; d.y = 0f;
+            if (d.sqrMagnitude > 1e-6f) ShiftBy(d);
+        }
+
+        /// <summary>Let go of a PEX run's first end (it winds back into the coil).</summary>
+        void ReleasePexEnd()
+        {
+            if (PexEnd == null) return;
+            var run = PexEnd;
+            PexEnd = null;
+            run.CancelRun();
+        }
+
+        /// <summary>The PEX end nearest your hands in this cell (laid tubes' fittings and half-laid first fittings).</summary>
+        bool PexPortNear(Vector2Int cell, Vector3 hand, float within, out GridBoard.Port port, out PipePiece tube)
+        {
+            port = default; tube = null;
+            float best = within;
+            foreach (var (pt, t) in board.PortsIn(cell))
+            {
+                Vector3 edge = board.CellCenter(cell) + DirUtil.ToVector3(pt.edge) * S * 0.38f;
+                float d = FlatDist(edge, hand);
+                if (d < best) { best = d; port = pt; tube = t; }
+            }
+            return tube != null;
+        }
+
+        /// <summary>Does a fitting here face something connected to the spout (so it'll latch)?</summary>
+        bool PortWouldConnect(GridBoard.Port port)
+        {
+            var f = port.Facing;
+            if (board.IsSpout(f)) return board.Spout.Out == DirUtil.Opposite(port.edge);
+            if (board.Entry(f, DirUtil.Opposite(port.edge), out var np, out _, out _, out _) && np.Connected)
+                return np.Type == PipeType.Pex || np.Feeds(DirUtil.Opposite(port.edge));
+            return false;
+        }
+
+        /// <summary>Holding a PEX coil (whole, or paying out on a run): where its next fitting would go.</summary>
+        void TargetPexCoil(Vector2Int cell, Vector3 hand)
+        {
+            var run = Held.PexPart;
+            if (board.InBounds(cell) && !board.IsSpout(cell))
+            {
+                var port = new GridBoard.Port(cell, (Dir)Held.Rotation);
+                actPort = port;
+                actCell = cell;
+                actPex = run;
+                if (run.Current == PexPiece.Stage.Run && run.AClamped && port.Equals(run.A)) act = Act.PexUnclip;
+                else if (run.Current == PexPiece.Stage.Coil ? board.PortFree(port) : run.CanLayAt(port)) act = Act.PexClamp;
+                else act = Act.Blocked;
+            }
+            else if (board.IsSpout(cell)) act = Act.Valve;
+            else if (belt.IsOverBelt(hand)) act = Act.PutOnBelt;
+            else act = IsGhost ? Act.None : Act.Drop;
+        }
+
+        /// <summary>Holding a run's first end: where it would clamp.</summary>
+        void TargetPexEnd(Vector2Int cell)
+        {
+            actPex = PexEnd;
+            if (board.InBounds(cell) && !board.IsSpout(cell))
+            {
+                var port = new GridBoard.Port(cell, (Dir)PexEnd.ARotation);
+                actPort = port;
+                actCell = cell;
+                act = PexEnd.CanClampAAt(port) ? Act.PexClamp : Act.Blocked;
+            }
+            else act = IsGhost ? Act.None : Act.Drop; // off the board: Use lets go (the tube winds back)
+        }
+
+        void DoPexClamp()
+        {
+            if (PexEnd != null)
+            {
+                var run = PexEnd;
+                PexEnd = null;
+                run.ClampA(actPort);
+                rig.Squash(-0.15f);
+                return;
+            }
+            if (Held == null || Held.PexPart == null) return;
+            var pex = Held.PexPart;
+            if (pex.Current == PexPiece.Stage.Coil)
+            {
+                pex.StartRun(actPort, this);
+                rig.Squash(-0.15f);
+                return;
+            }
+            if (!pex.CanLayAt(actPort)) { Nope(); return; }
+            Held = null;
+            pex.Lay(actPort);
+            Stats.pipesPlaced++;
+            rig.Squash(-0.2f);
+            Juice.Shake(0.15f);
+            LatchFeedback(board.Recompute(true));
+        }
+
         // ================================================================== targeting
 
         Vector2Int FrontCell()
@@ -938,6 +1058,7 @@ namespace UnderPressure
 
             if (holdPiece != null) { act = holdAct; actPiece = holdPiece; actCell = holdPiece.Cell; }
             else if (valveActive) { act = onLever ? Act.Lever : Act.Valve; actCell = board.Spout.Cell; }
+            else if (PexEnd != null) TargetPexEnd(cell); // hands full of tube: it goes on the board or nowhere
             else if (NearestCloset() != null) act = Act.Closet;   // ghosts get a cut-down locker (just the colors)
             else if (NearestVending() != null) act = Act.Vending; // ghosts only get the piece machines (the filter), not items
             else if (!IsGhost && NearAmaZing()) act = Act.AmaZing;  // (the ghost doesn't shop for the bench)
@@ -964,10 +1085,19 @@ namespace UnderPressure
                     else
                     {
                         var p = board.Get(cell);
-                        if (p != null) { actPiece = p; act = Locked(p) ? Act.Blocked : Act.Unscrew; }
+                        // a PEX fitting at this tile's edge, nearest your hands (it wins over the tile's pipe when you're at it)
+                        if (PexPortNear(cell, Pos + facing * 0.8f, p != null ? 0.4f * S : 0.75f * S, out var port, out var tube))
+                        {
+                            actPort = port;
+                            if (tube.State == PieceState.Placed) { actPiece = tube; act = Locked(tube) ? Act.Blocked : Act.Unscrew; }
+                            else if (tube.PexPart != null && tube.PexPart.Current == PexPiece.Stage.Run && tube.PexPart.AClamped && port.Equals(tube.PexPart.A))
+                            { actPex = tube.PexPart; act = Act.PexTakeEnd; }
+                        }
+                        else if (p != null) { actPiece = p; act = Locked(p) ? Act.Blocked : Act.Unscrew; }
                     }
                 }
             }
+            else if (Held.Type == PipeType.Pex) TargetPexCoil(cell, hand);
             else
             {
                 if (inBounds)
@@ -976,8 +1106,9 @@ namespace UnderPressure
                     else
                     {
                         var p = board.Get(cell);
-                        if (p == null) act = Act.Place;
-                        else { actPiece = p; act = Locked(p) ? Act.Blocked : Act.Swap; }
+                        // (a pipe can't open onto a PEX fitting's edge)
+                        if (p == null) act = board.OpensOntoFitting(Held, cell) ? Act.Blocked : Act.Place;
+                        else { actPiece = p; act = Locked(p) || board.OpensOntoFitting(Held, cell) ? Act.Blocked : Act.Swap; }
                     }
                 }
                 else if (belt.IsOverBelt(hand)) act = Act.PutOnBelt;
@@ -997,6 +1128,17 @@ namespace UnderPressure
                 case Act.Unscrew:
                     preview.Show(board.CellCenter(actCell), PlacementPreview.Swap, false, PipeType.Straight, 0);
                     break;
+                case Act.PexClamp:
+                    {
+                        // green when it'll latch: this end faces the spout's network, or (the second end) the first one does
+                        bool good = PortWouldConnect(actPort) || (actPex != null && actPex.Current == PexPiece.Stage.Run && actPex.AClamped && PortWouldConnect(actPex.A));
+                        preview.Show(board.CellCenter(actPort.cell), good ? PlacementPreview.Good : PlacementPreview.Neutral, true, PipeType.Pex, (int)actPort.edge);
+                        break;
+                    }
+                case Act.PexUnclip:
+                case Act.PexTakeEnd:
+                    preview.Show(board.CellCenter(actPort.cell), PlacementPreview.Swap, true, PipeType.Pex, (int)actPort.edge);
+                    break;
                 case Act.Lever:
                 case Act.Closet:
                 case Act.Vending:
@@ -1008,7 +1150,9 @@ namespace UnderPressure
                     preview.Show(board.CellCenter(actCell), valveActive ? Theme.AccentBlue * 1.4f : Theme.AccentBlue, false, PipeType.Straight, 0);
                     break;
                 case Act.Blocked:
-                    if (board.InBounds(actCell)) preview.Show(board.CellCenter(actCell), PlacementPreview.Bad, false, PipeType.Straight, 0);
+                    // a PEX fitting shows where it would have gone
+                    bool pexAim = Held != null && Held.Type == PipeType.Pex || PexEnd != null;
+                    if (board.InBounds(actCell)) preview.Show(board.CellCenter(actCell), PlacementPreview.Bad, pexAim, PipeType.Pex, pexAim ? (int)actPort.edge : 0);
                     else preview.Hide();
                     break;
                 default:
@@ -1133,7 +1277,23 @@ namespace UnderPressure
                     ratchetCount = 0;
                     break;
                 case Act.Drop:
-                    DropHeld();
+                    if (PexEnd != null) { ReleasePexEnd(); rig.Squash(-0.1f); }
+                    else if (Held != null) DropHeld();
+                    break;
+                case Act.PexClamp:
+                    DoPexClamp();
+                    break;
+                case Act.PexUnclip:
+                    if (Held != null && Held.PexPart != null) Held.PexPart.CancelRun();
+                    rig.Squash(0.1f);
+                    break;
+                case Act.PexTakeEnd:
+                    if (actPex != null && actPex.Current == PexPiece.Stage.Run && actPex.AClamped)
+                    {
+                        actPex.TakeA(this);
+                        PexEnd = actPex;
+                        rig.Squash(0.2f);
+                    }
                     break;
                 case Act.PutOnBelt:
                     belt.Insert(Held, Pos + facing * 0.8f);
@@ -1221,6 +1381,13 @@ namespace UnderPressure
             {
                 Workbench.Instance.Cycle(d);
                 rig.WorkPulse();
+                return;
+            }
+            if (PexEnd != null)
+            {
+                PexEnd.RotateA(d);
+                rig.Squash(0.08f);
+                Sfx.Play(Sfx.I != null ? Sfx.I.rotate : null, 0.6f, d > 0 ? 1.1f : 0.95f);
                 return;
             }
             if (Held == null) return;
@@ -1326,7 +1493,8 @@ namespace UnderPressure
             bool wasConnected = p.Connected;
             CancelHold();
 
-            board.Remove(cell);
+            if (p.Type == PipeType.Pex) p.PexPart.Unlay(); // (not in a tile: it comes off by its ports)
+            else board.Remove(cell);
             Stats.unscrewed++;
             Sfx.Play(Sfx.I != null ? Sfx.I.clunk : null, 0.9f, wasConnected ? 0.85f : 1.1f);
             Juice.Shake(wasConnected ? 0.25f : 0.12f);
@@ -1451,6 +1619,7 @@ namespace UnderPressure
             if (valveActive) ExitValve();
             UpdateHighlight(null);
             preview.Hide();
+            ReleasePexEnd();
             if (Held != null) DropHeld();
             rig.Sad();
             Sfx.Play(Sfx.RandomGrunt(), 0.9f, GruntPitch(0.7f), 0.05f);
@@ -1475,6 +1644,7 @@ namespace UnderPressure
             if (valveActive) ExitValve();
             UpdateHighlight(null);
             preview.Hide();
+            ReleasePexEnd();
             if (Held != null) DropHeld();
             cc.enabled = false;
             gameObject.layer = Layers.PlayerClimbing;

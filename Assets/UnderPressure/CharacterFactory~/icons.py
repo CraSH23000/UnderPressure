@@ -430,6 +430,40 @@ def drain():
     render("item_drain")
 
 
+def pexcoil():
+    """PEX tubing: a coil of clear tube with its blue printed line, the loose end leaving it with a brass fitting."""
+    cf.reset_scene()
+    studio((256, 256), samples=64)
+    clear = cf.mat("ClearPEX", (0.78, 0.88, 1.0), rough=0.08, alpha=0.55)
+    blue = cf.mat("PrintLine", (0.12, 0.35, 0.95), rough=0.4)
+    brass = cf.mat("Brass", (0.86, 0.66, 0.27), rough=0.25, metal=0.9)
+    copper = cf.mat("Copper", (0.86, 0.45, 0.26), rough=0.3, metal=0.95)
+    parts = []
+    R, r, loops = 0.42, 0.075, 3.2
+    pts, line = [], []
+    n = int(loops * 24)
+    for i in range(n + 1):
+        th = loops * 2 * math.pi * i / n
+        rr = R - 0.05 * (0.5 - 0.5 * math.cos(th * 0.62))
+        z = 0.12 + 0.05 * th / (2 * math.pi)
+        pts.append((math.cos(th) * rr, math.sin(th) * rr, z))
+        line.append((math.cos(th) * rr, math.sin(th) * rr, z + r * 0.92))
+    # the loose end leaves the outside of the coil toward the camera
+    last = pts[-1]
+    for k in range(1, 5):
+        pts.append((last[0] + 0.0, last[1] - 0.09 * k, last[2] + 0.02 * k))
+    parts.append(cf.tube("Coil", pts, [r] * len(pts), clear, segs=16, per_span=2))
+    parts.append(cf.tube("Line", line, [r * 0.28] * len(line), blue, segs=8, per_span=2))
+    end = pts[-1]
+    parts.append(cf.cylinder("Crimp", (end[0], end[1] + 0.02, end[2]), r * 1.35, 0.05, copper, rot=(90, 0, 0)))
+    parts.append(cf.cylinder("Barb", (end[0], end[1] - 0.04, end[2]), r * 0.85, 0.1, brass, rot=(90, 0, 0)))
+    parts.append(cf.cylinder("Hex", (end[0], end[1] - 0.1, end[2]), r * 1.4, 0.06, brass, segs=6, rot=(90, 0, 0)))
+    parts.append(cf.cylinder("Nose", (end[0], end[1] - 0.16, end[2]), r * 1.0, 0.07, brass, rot=(90, 0, 0)))
+    group(parts, (0, 0, math.radians(-15)), (0, 0, 0.2))
+    camera(38, 1.25, (0.03, -0.06, 0.2))
+    render("item_pex")
+
+
 def serum():
     """Spider Monkey Serum: a corked lab vial of glowing pink serum, a monkey's tail curled round it."""
     cf.reset_scene()
@@ -526,6 +560,10 @@ if __name__ == "__main__":
         OUT = "out/icons"
         merge()
         sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[-1] == "pex":
+        OUT = "out/icons"
+        pexcoil()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[-1] == "drain":
         OUT = "out/icons"
         drain()
@@ -552,4 +590,4 @@ if __name__ == "__main__":
     face_button()
     bottle()
     backpack()
-    ant(); pegleg(); crossing(); funnel(); filterpiece(); drain(); merge(); outlet(); serum(); spoon()
+    ant(); pegleg(); crossing(); funnel(); filterpiece(); drain(); merge(); outlet(); serum(); spoon(); pexcoil()

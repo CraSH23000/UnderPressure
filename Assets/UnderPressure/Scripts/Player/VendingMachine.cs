@@ -246,6 +246,19 @@ namespace UnderPressure
                         Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.04f, 0.04f), new Vector3(0.03f, 0.04f, 0.03f), pipe, Quaternion.Euler(90, 0, 0), "Stem");
                         Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0, 0.07f, 0), new Vector3(0.05f, 0.05f, 0.05f), Mats.Lit(new Color(0.3f, 0.6f, 0.95f), 0.5f), null, "Canister");
                     });
+                    case Items.PexPiece: return Mini(parent, localPos, scale, "MiniPex", (t, k) =>
+                    {
+                        // a little coil of clear tube with a blue line, on its side, and a brass fitting
+                        var clear = Mats.Lit(new Color(0.75f, 0.85f, 0.97f), 0.85f, 0f, new Color(0.15f, 0.2f, 0.3f));
+                        var blue = Mats.Lit(new Color(0.15f, 0.4f, 0.95f), 0.5f);
+                        for (int i = 0; i < 10; i++)
+                        {
+                            float a = i * Mathf.PI * 2f / 10f;
+                            Prims.Make(PrimitiveType.Cylinder, t, new Vector3(Mathf.Cos(a) * 0.055f, 0.07f, Mathf.Sin(a) * 0.055f), new Vector3(0.028f, 0.018f, 0.028f), i % 2 == 0 ? clear : blue,
+                                Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 90f), "Loop");
+                        }
+                        Prims.Make(PrimitiveType.Cylinder, t, new Vector3(0.07f, 0.12f, 0f), new Vector3(0.025f, 0.015f, 0.025f), Mats.Lit(new Color(0.86f, 0.66f, 0.27f), 0.78f, 0.9f), null, "Fitting");
+                    });
                     case Items.OutletPiece: return Mini(parent, localPos, scale, "MiniOutlet", (t, k) =>
                     {
                         var steel = Mats.Lit(new Color(0.6f, 0.62f, 0.68f), 0.6f, 0.8f);
@@ -494,7 +507,8 @@ namespace UnderPressure
             Sfx.Play(Sfx.I != null ? Sfx.I.coin : null, 0.9f, 1f);
             Juice.Delay(0.2f, () => Sfx.Play(Sfx.I != null ? Sfx.I.clunk : null, 0.8f, 1.3f));
             PipeType? type = Item.id == Items.FilterPiece ? PipeType.Filter : Item.id == Items.DrainPiece ? PipeType.Drain
-                : Item.id == Items.MergePiece ? PipeType.Merge : Item.id == Items.OutletPiece ? PipeType.Outlet : (PipeType?)null;
+                : Item.id == Items.MergePiece ? PipeType.Merge : Item.id == Items.OutletPiece ? PipeType.Outlet
+                : Item.id == Items.PexPiece ? PipeType.Pex : (PipeType?)null;
             if (type.HasValue && p != null)
             {
                 var piece = PipePiece.Create(type.Value, 0, tray.position + Vector3.up * 0.2f);
